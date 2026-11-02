@@ -1,0 +1,945 @@
+//! `Cx`: what a hook can ask of the compiler (docs/design.md §9, §11.3).
+//!
+//! [`CxBackend`] is the compiler's side, one implementation over its per-file transform state. [`Cx`] is what
+//! plugins hold: a thin wrapper that adds the parts needing no compiler ([`Abort`] values, diagnostics builders,
+//! capture scoping), and generic helpers stay off the object-safe trait.
+//!
+//! A plugin gets an `Abort` only from `Cx`, after an error is recorded. That is a convention, not a seal: a
+//! hand-written backend that returns [`Aborted`] without recording anything can make one, which takes deliberate
+//! misuse. The compiler also checks it (a hook's `Err` without a new error is an internal error).
+
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rbxts_project::{PackageInfo, ProjectServices, ResolvedModuleInfo};
+use tsrs_ast::{Diagnostic, Node, SourceFile, Symbol};
+use tsrs_checker::{Checker, Type};
+use tsrs_compiler::Program;
+use tsrs_core::{CompilerOptions, P};
+
+use crate::{
+    Abort, Arg, BinOp, CallSite, Callee, FileInfo, GlobMatcher, JsDocTag, LocalCounts, LuauExpr,
+    LuauIdent, LuauStmt, ObjectEdits, PResult, PluginDiagnostic, Utf16Pos,
+};
+
+/// A backend primitive failed after recording an error diagnostic (a nested node failed to compile, or a
+/// phase-bound primitive was called in the wrong phase and the backend reported an internal error). [`Cx`] turns
+/// it into an [`Abort`]. A backend returns it only after recording an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Aborted;
+
+/// The compiler's side of [`Cx`], implemented over the per-file transform state and the instance's checker.
+///
+/// One `Cx` is made per hook call; the backend is anchored at the node being dispatched (for diagnostics,
+/// prereq placement and the current function's locals) and knows which plugin is calling (for late-string keys
+/// and messages).
+///
+/// **Phases.** Which hook may call what:
+///
+/// | primitives | claim hooks, `class` | `begin_file`, `end_file` | `classify_symbol` | `explain_checker_diagnostic` |
+/// | --- | --- | --- | --- | --- |
+/// | program, file, checker, project, module and package queries, source facts | yes | yes | yes | yes |
+/// | lowering: `compile_*`, `compile_receiver`, `prereq`, `push_to_var`, capture, `insert_before_root_statement`, `insert_before_statement`, `hoist`, `hoist_spillable`, `hoist_spillable_named`, `comment` | yes | refused | refused | refused |
+/// | file-level: `header`, `import_named`, `import_named_at`, `mark_import_used`, `request_import_elision`, `runtime_member`, `temp_id`, `late_string`, `late_string_synthesized` | yes | yes | refused | refused |
+/// | `report` (and `Cx::error` / `warning`) | yes | yes | refused | yes |
+/// | `is_usable_local_name`, `locals` | yes | yes | yes | yes |
+/// | build inputs: `env`, `record_glob` | yes | yes | refused | yes |
+///
+/// Build inputs are refused in `classify_symbol` because they are recorded against the current file, and which file
+/// first asks for a symbol depends on the checker count. The default implementations of these two cannot see the
+/// phase; a compiler that overrides them enforces the row.
+///
+/// A refused call records an internal error naming the plugin (so the build fails) and returns `Err(Aborted)`, or
+/// a placeholder `nil` / does nothing for the primitives without a `Result`.
+///
+/// **Positions** are UTF-16, from TypeScript's `getStart()`: trivia skipped, JSDoc not included. Lines are counted
+/// as TypeScript's `computeLineStarts` counts them: a line break is CR, LF, CRLF (one break), U+2028 or U+2029.
+pub trait CxBackend {
+    // --- program, file, checker ---
+
+    /// The program. Valid for the whole build.
+    fn program(&self) -> &'static Program;
+    /// The program's effective compiler options.
+    fn options(&self) -> P<CompilerOptions>;
+    /// The file being transformed.
+    fn file(&self) -> &FileInfo;
+    /// The instance's own checker. The `&mut` borrow ends before any other backend call, so no checker
+    /// reference survives a `compile_*` call.
+    fn checker(&mut self) -> &mut Checker;
+    /// The project services: directories, project type, Rojo resolver, path translator, package.json cache.
+    fn project(&self) -> &ProjectServices;
+    /// Where `specifier` resolves when imported from `from` (the program's resolution, else a resolver with the
+    /// program's options).
+    fn resolve_module(&self, specifier: &str, from: P<SourceFile>) -> Option<ResolvedModuleInfo>;
+    /// The package.json of the package that declares `symbol` (its first declaration's file), if any.
+    fn declaring_package(&self, symbol: P<Symbol>) -> Option<Arc<PackageInfo>>;
+
+    // --- lowering original nodes the roblox-ts way ---
+
+    /// Compiles an original expression node in the current prereq scope; nested nodes are dispatched to plugins
+    /// as usual. On the hook's own node it lowers the node as roblox-ts does, macros included, without offering
+    /// it to that offer kind again (see "Compiling a hook's own node" in the crate docs); do that at most once.
+    fn compile_expr(&mut self, node: P<Node>) -> Result<LuauExpr, Aborted>;
+    /// [`CxBackend::compile_expr`] of `node` as the initializer of a local named `name` (`const name = <node>`): an
+    /// optional chain's temporary is named after `name`, as roblox-ts names it after the variable a chain
+    /// initializes (`temp_name_for`): `local _name = a; if _name ~= nil then … end`, numbered `_name_1`, … by the
+    /// renderer where the name is taken. For a TS transformer that bound the node to a variable it declared, so that
+    /// roblox-ts compiled the chain as that variable's initializer; the plugin declares the local itself (`local name =
+    /// value`). Only the chain whose outermost node is `node` itself is named: a chain under parentheses, `!` or a
+    /// cast (`(a?.b)`) is the initializer's operand, which roblox-ts names `_result`. Everything else lowers as
+    /// `compile_expr` (the same rules for the hook's own node). `name` must be a valid Luau identifier
+    /// ([`rbxts_luau::is_valid_identifier`]), else an internal error naming the plugin.
+    ///
+    /// **Default:** [`CxBackend::compile_expr`] (the temporary keeps its own name).
+    fn compile_expr_named(&mut self, node: P<Node>, name: &str) -> Result<LuauExpr, Aborted> {
+        let _ = name;
+        self.compile_expr(node)
+    }
+    /// Compiles expressions keeping their evaluation order (`ensureTransformOrder`): earlier values are bound to
+    /// locals when a later one has prereqs.
+    fn compile_in_order(&mut self, nodes: &[P<Node>]) -> Result<Vec<LuauExpr>, Aborted>;
+    /// The receiver of a property or element call ([`CallSite::receiver`]): already compiled (and nil-checked
+    /// inside an optional chain, by the chain lowering: roblox-ts's property-call macro shape), or compiled now,
+    /// once. The value may be an inline expression: bind it with `push_to_var` to use it more than once. On a
+    /// non-method optional call (`o.f?.()`) it binds the receiver to a local, declared before the callee is read
+    /// from it. On a call without a receiver (a plain call, `f?.()`, `new`, a decorator, `super(…)`), and on
+    /// `super.m()` (`super` is not a value), it is an internal error naming the plugin.
+    fn compile_receiver(&mut self, call: &CallSite) -> Result<LuauExpr, Aborted>;
+    /// Compiles the call with another callee and/or argument slots; `Original` slots are compiled in order.
+    ///
+    /// With [`Callee::Original`] the call is lowered with roblox-ts's call lowering; roblox-ts macros are refused
+    /// here. For a chain-start call the callee or receiver is compiled lazily, at `compile_call` time (unless
+    /// `compile_receiver` already compiled it): only the prereqs of arguments the plugin compiled earlier (into
+    /// `Arg::Luau` values) run before it, and a Luau value itself is evaluated at the call, after the lazily
+    /// compiled receiver or callee. For an eagerly offered call (after `?.` or after another call) the callee or
+    /// receiver is already compiled. For an optional call it is the call inside the nil check, `callee(self?,
+    /// args)`. `super.m()` is `super.m(self, args)` when `m` is a method.
+    fn compile_call(
+        &mut self,
+        call: &CallSite,
+        callee: Callee,
+        args: Vec<Arg>,
+    ) -> Result<LuauExpr, Aborted>;
+    /// [`CxBackend::compile_call`] with [`Arg::Deferred`] slots: `build(backend, index)` makes the value of
+    /// `Arg::Deferred(index)` when the lowering reaches that slot, with the slot's own prereq scope (what it emits goes
+    /// with that argument, ordered as an `Original` slot's prereqs are). The backend handed to `build` is the hook's,
+    /// with that scope: the hook's primitives work there, but `compile_call` / `compile_call_with` and
+    /// `compile_receiver` of the call being lowered are refused (it is being lowered). `build` returning `Err` fails
+    /// the call (`Err(Aborted)`); it must have recorded an error, as a hook's `Err` must.
+    ///
+    /// **Default:** an error naming the call: a backend without it cannot build values mid-lowering.
+    fn compile_call_with(
+        &mut self,
+        call: &CallSite,
+        callee: Callee,
+        args: Vec<Arg>,
+        build: &mut dyn FnMut(&mut dyn CxBackend, usize) -> Result<LuauExpr, Aborted>,
+    ) -> Result<LuauExpr, Aborted> {
+        let _ = (callee, args, build);
+        self.report(PluginDiagnostic::error(call.node, "compile_call_with is not supported by this compiler backend"));
+        Err(Aborted)
+    }
+    /// Compiles an object literal node with edits; spreads, methods and computed keys are kept. Edits with deferred
+    /// values (`ObjectEdits::replace_deferred`, `ObjectEdits::append_deferred`) need
+    /// [`CxBackend::compile_object_literal_with`] (here they are an internal error naming the plugin).
+    fn compile_object_literal(
+        &mut self,
+        node: P<Node>,
+        edits: ObjectEdits,
+    ) -> Result<LuauExpr, Aborted>;
+    /// [`CxBackend::compile_object_literal`] with deferred values: `build(backend, index)` makes the value of each
+    /// `ObjectEdits::replace_deferred` / `ObjectEdits::append_deferred` entry with that index when the lowering
+    /// reaches its field, in the field's own prereq scope (what it emits goes with that field, ordered as the
+    /// statements of a written value are). The backend handed to `build` is the hook's, with that scope, as for
+    /// [`CxBackend::compile_call_with`]; it must not lower the literal or its members again. `build` returning `Err`
+    /// fails the call (`Err(Aborted)`); it must have recorded an error, as a hook's `Err` must.
+    ///
+    /// **Default:** an error naming the literal: a backend without it cannot build values mid-lowering.
+    fn compile_object_literal_with(
+        &mut self,
+        node: P<Node>,
+        edits: ObjectEdits,
+        build: &mut dyn FnMut(&mut dyn CxBackend, usize) -> Result<LuauExpr, Aborted>,
+    ) -> Result<LuauExpr, Aborted> {
+        let _ = (edits, build);
+        self.report(PluginDiagnostic::error(node, "compile_object_literal_with is not supported by this compiler backend"));
+        Err(Aborted)
+    }
+    /// `left op right` on original operands, with roblox-ts's operator lowering (string `+` stays `..`).
+    fn compile_binary(
+        &mut self,
+        op: BinOp,
+        left: P<Node>,
+        right: P<Node>,
+    ) -> Result<LuauExpr, Aborted>;
+
+    // --- prereqs and placement ---
+
+    /// Appends a statement to the current prereq scope: it runs before the expression being built.
+    fn prereq(&mut self, stmt: LuauStmt);
+    /// Binds `value` to a new temporary local in the prereqs and returns that local.
+    fn push_to_var(&mut self, value: LuauExpr, hint: &str) -> LuauExpr;
+    /// Opens a nested prereq scope. Paired with [`CxBackend::end_capture`]; scopes nest.
+    fn begin_capture(&mut self);
+    /// Closes the innermost scope opened by [`CxBackend::begin_capture`] and returns its statements.
+    fn end_capture(&mut self) -> Vec<LuauStmt>;
+    /// Statements placed before the top-level statement that contains the current node.
+    fn insert_before_root_statement(&mut self, stmts: Vec<LuauStmt>);
+    /// Statements placed before the Luau of the nearest TS statement that contains the current node, as Flamework's
+    /// TS transformer places `prereqList` statements: ahead of that statement's leading comments and of everything
+    /// roblox-ts emits for it (its own prerequisites included), after the file's root insertions when it is a
+    /// top-level statement.
+    ///
+    /// **Which statement.** The node itself when it is a statement (a statement hook), else its nearest ancestor that
+    /// is a statement (TypeScript's `isStatement`; a block counts only through the statements in it). So:
+    /// - a class field initializer, a parameter initializer, a decorator: the class statement (or the statement a
+    ///   class expression is in);
+    /// - an arrow function's expression body, a `for` head, a loop or `if` condition, a `switch` expression: the
+    ///   statement around it (the statements run once, before it, not per call or per iteration);
+    /// - a statement in a block, a loop body, an `if` branch (a block or a single statement), a `case` clause, a
+    ///   function body: that statement, in its own statement list;
+    /// - the condition of an `else if`: before that inner `if`, which then becomes `else <statements> if … end end`
+    ///   (as roblox-ts lowers the `else { …; if … }` block Flamework's transform makes there).
+    ///
+    /// **Order.** Insertions before one statement go in TypeScript's visit order, as a TS transform's `prereq`s are
+    /// made, not in roblox-ts's lowering order: by the source position of the outermost running hook's node inside
+    /// the statement, so a `for (init; condition; incrementor)` head's go init, condition, incrementor (roblox-ts
+    /// lowers the incrementor first), and a class's go member by member as written (roblox-ts lowers the
+    /// constructor's field initializers, then the methods, then the static fields). Insertions made under one such
+    /// hook (its own, and those of hooks its `compile_*` calls ran) keep the order they were made in: the plugin
+    /// chose it, as its TS transform's code does.
+    ///
+    /// **Unplaced.** When the chosen statement is not lowered in a statement list (no such case is known in
+    /// roblox-ts's lowerings, but one would drop the statements), the file gets an internal error naming that
+    /// statement at the end of the file, and the build fails: the insertion is never lost silently.
+    ///
+    /// It is an effect: a claim hook cannot decline its node after it (see "Declining" in the crate docs). Locals it
+    /// declares before a top-level statement count toward the main chunk's ([`CxBackend::locals`]).
+    ///
+    /// **Default:** [`CxBackend::insert_before_root_statement`].
+    fn insert_before_statement(&mut self, stmts: Vec<LuauStmt>) {
+        self.insert_before_root_statement(stmts);
+    }
+    /// Statements placed once per file, after the file's leading run of imports (plugin imports, then the
+    /// user's), in call order.
+    fn header(&mut self, stmts: Vec<LuauStmt>);
+    /// A local holding `value`, declared before the current root statement; returns the local.
+    ///
+    /// The value is declared before the root statement (the top-level statement around the hook's node), so it must
+    /// not use anything that statement declares: a temporary its lowering made so far, the prereqs of the hook and of
+    /// `compile_*` calls included (`hoist(compile_expr(x ?? y))` uses a temporary declared later), a parameter or local
+    /// of the code around the node (`hoist(compile_expr(p))` in a function with parameter `p`), `self` / `super`
+    /// inside a function or class, or anything a later statement of the file declares (a function, class, enum or
+    /// variable, `declare`d ones included: roblox-ts declares a name used before its declaration as a local ahead of
+    /// the statement that uses it, after the hoist). There it would read a global instead. The compiler refuses such
+    /// a value (for `hoist_spillable` and `hoist_spillable_named` too): an internal error naming the plugin, and
+    /// `nil`. What is declared before the root statement is fine: earlier top-level locals, other hoists, plugin
+    /// imports, header and root-insertion locals, and a function's own locals inside a function value (in that
+    /// function only: a name its body declares does not cover the same name used outside it).
+    fn hoist(&mut self, value: LuauExpr, hint: &str) -> LuauExpr;
+    /// As `hoist`, but the compiler may turn the local into a field of one spill table when the main chunk would
+    /// pass Luau's 200-local limit; returns the expression to use either way.
+    fn hoist_spillable(&mut self, value: LuauExpr, hint: &str) -> LuauExpr;
+    /// As [`CxBackend::hoist_spillable`], with a plain local name (`constant_22`) instead of a temporary's hint:
+    /// the local is `name` itself when the name is free, else the first free `name_1`, `name_2`, … (`name1`, … when
+    /// `name` ends in `_`): TypeScript's printer rule for an optimistic unique name (`createUniqueName(name,
+    /// Optimistic)`), which Flamework's TS transformer uses. Free means what
+    /// [`CxBackend::is_usable_local_name`] checks (not in the file's identifier set, no plugin import,
+    /// no seam temporary, no approved name, no `luau.globals` name), so the local stays capture-safe; the name
+    /// chosen is recorded as taken. A spill makes it the field `_spill.<chosen name>`.
+    ///
+    /// A `name` that is not a valid Luau identifier is an internal error naming the plugin, and the value is `nil`.
+    ///
+    /// **Default:** [`CxBackend::hoist_spillable`] with `name` as the hint.
+    fn hoist_spillable_named(&mut self, value: LuauExpr, name: &str) -> LuauExpr {
+        self.hoist_spillable(value, name)
+    }
+    /// The value of `export` from module `specifier`, imported once per file and placed with roblox-ts's imports
+    /// (reusing a user import of the same export).
+    ///
+    /// **Reuse.** As Flamework's TS transformer (`addFileImport`), only a named import is reused: `import { export }`
+    /// or `import { export as local }` (not a type-only element), in a value import declaration (not `import type`)
+    /// of the file's leading run of import declarations, whose module specifier is `specifier` as written (another
+    /// spelling of the same module is not reused). A default import, `import * as M` and an import after another
+    /// statement get an import of their own beside them (`local export = …`, not `M.export`). Where a value binding
+    /// of the import's name (a parameter, a variable, a function or class declaration, a catch clause's variable, a
+    /// destructured name) shadows it at the hook's node, that request gets the plugin's own import under a fresh name
+    /// (`export_1`), where the TS transformer's printed name would read the local (a stock bug fixed); requests where
+    /// the name means the import still reuse it. The name as a property (`o.export`, `{ export: 1 }`, a class
+    /// field) or a type shadows nothing. The hook's node stands for where the value goes: use it there or in a scope
+    /// around it. Its scope is the Luau one, where roblox-ts moves code: a non-static field initializer goes into
+    /// `function Class:constructor(…)`, so there a constructor parameter of the name (a parameter property or a
+    /// destructured one too), or a local of the constructor's body before its `super(…)`, shadows the import as well,
+    /// though TypeScript resolves the initializer's name to the import.
+    ///
+    /// **Placement.** Plugin imports go after the `--!` directives, the `-- Compiled with` line and
+    /// `local TS = require(...)`, and after every leading comment of the file's first statement, ahead of the user's
+    /// own imports: Flamework's TS transformer moves those comments onto its first import declaration
+    /// (`ts.copyComments`), so they also go above the first statement's root insertions, `insert_before_statement`
+    /// statements and plugin comments. Without plugin imports the comments stay where roblox-ts puts them.
+    /// They are placed as Flamework's TS transformer adds its import declarations while it walks the file: one per
+    /// path, the paths in the order their first import was asked for, each listing its imports in the order they
+    /// were asked for. That order is the source position of the node whose hook asked (the file for
+    /// `begin_file` / `end_file`), then the request order. A path with several imports binds its module to a
+    /// local first (`local _core = TS.import(…)`, `local a = _core.a`), as roblox-ts compiles such a declaration.
+    ///
+    /// **Name.** The local is named after the export; when that name is taken (see
+    /// [`CxBackend::hoist_spillable_named`]), the first free `export_1`, `export_2`, …, as TypeScript's printer
+    /// names the TS transformer's unique import name. The printer names them in the placement order above, so when
+    /// two paths both give an export `t`, the one placed first is `t` whichever was asked for first. An export name
+    /// that is not a valid Luau identifier gets a temporary instead.
+    ///
+    /// A reused user import is kept alive like a [`CxBackend::mark_import_used`] one, so it counts as left behind
+    /// for declining.
+    fn import_named(&mut self, specifier: &str, export: &str) -> Result<LuauExpr, Aborted>;
+    /// As [`CxBackend::import_named`], placed as if it were asked for at `at`'s start (`getStart()`) instead of at
+    /// the hook's node, ties broken by request order. For a TS transformer that visits nodes out of source order:
+    /// TypeScript transforms a class's members before its decorators, so an import a member's code asks for comes
+    /// before one the decorator's asks for, though the decorator is written first; the hook ordering them passes the
+    /// node whose visit made the request in the TS. An import asked for again (by either method) keeps its local;
+    /// this method moves it to the earliest position asked, keeping its place in the request order for ties.
+    ///
+    /// `at` must be a node of the file being transformed (else an internal error naming the plugin). It changes only
+    /// the order of the plugin imports (and so which of two same-named exports gets the plain name), nothing else.
+    ///
+    /// **Default:** [`CxBackend::import_named`], ordered by the hook's node.
+    fn import_named_at(&mut self, specifier: &str, export: &str, at: P<Node>) -> Result<LuauExpr, Aborted> {
+        let _ = at;
+        self.import_named(specifier, export)
+    }
+    /// `TS.<object>.<member>`: a member of the roblox-ts runtime library, as roblox-ts compiles a reference to a
+    /// global it provides (`Promise.is` becomes `TS.Promise.is`). The file gets `local TS = require(...)` as for the
+    /// compiler's own runtime-library uses, and the use counts for import elision like theirs. Both names must be
+    /// valid Luau identifiers (else an internal error naming the plugin, and `nil`). In a game, a use in
+    /// ReplicatedFirst gets roblox-ts's warning.
+    ///
+    /// File-level, like `import_named`: refused in `classify_symbol` and `explain_checker_diagnostic`. It is an
+    /// effect for declining (the file would keep its `local TS`).
+    ///
+    /// **Default:** the expression `TS.<object>.<member>`, with no `local TS` made for it.
+    fn runtime_member(&mut self, object: &str, member: &str) -> LuauExpr {
+        rbxts_luau::create::property(
+            rbxts_luau::create::property(rbxts_luau::create::id("TS"), object),
+            member,
+        )
+    }
+    /// Keeps an import alias declaration alive through import elision, though no remaining value use names it.
+    fn mark_import_used(&mut self, alias_declaration: P<Node>);
+    /// The calling plugin removed value uses of this import alias declaration (an ImportSpecifier, ImportClause,
+    /// NamespaceImport or ImportEqualsDeclaration): it claimed the nodes that used it and did not compile them.
+    /// The checker still counts those uses, so without this request the import would stay (a runtime `require` of
+    /// a types-only module). The compiler then elides the alias unless the Luau it emits for this file still
+    /// needs it: a reference to it that the compiler compiled itself (its own lowering or a plugin's `compile_*`),
+    /// or a [`CxBackend::mark_import_used`] on it, or an `import_named` of any plugin that reused it. When every
+    /// alias of a declaration is elided, the whole import goes, as roblox-ts elides imports.
+    fn request_import_elision(&mut self, alias_declaration: P<Node>);
+    /// A new temporary local name (`luau.tempId`), unique in its scope at render time.
+    ///
+    /// Temporaries a plugin asks for (`temp_id`, `hoist`, `hoist_spillable`, `push_to_var`, and the local
+    /// `import_named` picks when the export's name is taken) are named so that nothing can capture them: no
+    /// identifier of the file, no name `is_usable_local_name` approved, and no plugin import. Their rendered name
+    /// may differ from the hint (`_hint2`, …).
+    fn temp_id(&mut self, hint: &str) -> LuauIdent;
+    /// `name` can be declared as a local here: a valid Luau identifier that is not a `luau.globals` name, not any
+    /// identifier text in the file's source, not a plugin import's name, not a seam temporary's name, and not
+    /// already approved. The file's identifier texts are TypeScript 7.1's identifier set (tsrs's
+    /// `SourceFile::has_identifier`, tsgo's `SourceFile.Identifiers`, which its printer checks unique names against):
+    /// the text of every identifier, private identifier, and string, numeric (as its value: `0x10` is `16`),
+    /// big-integer and no-substitution template literal in the tree, wherever it sits. JSDoc is not in it.
+    ///
+    /// It is not idempotent: a true answer records the name, so a second call for the same name is false.
+    /// Temporaries made earlier keep a name from being approved, and later ones avoid approved names.
+    fn is_usable_local_name(&self, name: &str) -> bool;
+    /// Locals declared so far ([`LocalCounts`]): `main_chunk`, the locals of the main chunk's top level (statements
+    /// done, hoists, imports, header); `function`, the locals the body of the innermost function around the hook's
+    /// node declared at its top level, not counting its parameters or nested blocks (in the main chunk, the same as
+    /// `main_chunk`). It counts the Luau built so far, so it is exact only for code already emitted: statements after
+    /// the current node, and the rest of the current statement, are not in the count.
+    fn locals(&self) -> LocalCounts;
+    /// A string literal whose text the calling plugin provides in `finish` under the same key
+    /// ([`crate::FinishCx::resolve_late`]).
+    ///
+    /// **Contract.** Keys are per plugin. The compiler records, per file, the late keys its Luau uses and their
+    /// committed values. Every `finish` must resolve the keys of every current file, cached files included; a
+    /// missing one fails the build, naming the plugin and the key. A key's value may change between builds: after
+    /// finish the compiler re-renders (or re-transforms) every cached file whose values changed. Plugins should
+    /// still keep the values of committed keys stable where they can (Flamework appends new ids from its
+    /// persistent table), so this rarely fires.
+    fn late_string(&mut self, key: &str) -> LuauExpr;
+    /// As [`CxBackend::late_string`], spelled as [`crate::synthesized_string`] spells the value: the literal a TS
+    /// transformer made with `factory.createStringLiteral(value)` (`"\u{00FC}n…"`, always double quotes, `\"`). The
+    /// spelling is the requester's: the same key may be used both ways, and both spell the one value `finish`
+    /// gives ([`crate::FinishBackend::resolve_late_text`]).
+    ///
+    /// **Default:** [`CxBackend::late_string`], the plain spelling.
+    fn late_string_synthesized(&mut self, key: &str) -> LuauExpr {
+        self.late_string(key)
+    }
+    /// A Luau comment before the next statement emitted.
+    ///
+    /// When it is the first thing the nearest TS statement around the node emits (a statement, see
+    /// [`CxBackend::insert_before_statement`]), it goes above that statement's leading comments, where TypeScript's
+    /// printer puts a TS transformer's prereq comment. Elsewhere (after other prerequisites of the statement, or
+    /// in a scope the plugin captured) it stays where it is.
+    fn comment(&mut self, text: &str);
+
+    // --- source facts ---
+
+    /// The node's start (`getStart()`) in UTF-16: offset, and line and character as TypeScript's
+    /// `getLineAndCharacterOfPosition` gives them (line breaks CR, LF, CRLF, U+2028, U+2029).
+    fn utf16_pos(&self, node: P<Node>) -> Utf16Pos;
+    /// The node's width from `getStart()` to its end, in UTF-16 code units.
+    fn utf16_width(&self, node: P<Node>) -> u32;
+    /// The node's source text from `getStart()` to its end (safe for every kind, unlike `Node::text`).
+    fn source_text(&self, node: P<Node>) -> &'static str;
+    /// The JSDoc tags of a declaration, with `{@link}` names resolved on this checker. Cached per checker.
+    fn jsdoc_tags(&mut self, declaration: P<Node>) -> Rc<[JsDocTag]>;
+    /// The checker's diagnostics of this file (read-only; nothing is checked again). During the transform it holds
+    /// only non-error diagnostics: a file with checker errors is not transformed (it reaches
+    /// [`crate::PluginInstance::explain_checker_diagnostic`] instead).
+    fn file_diagnostics(&self) -> &[P<Diagnostic>];
+
+    // --- diagnostics ---
+
+    /// Records a diagnostic for this file. Any error fails the build: nothing is written.
+    ///
+    /// The build keeps one of each, as TypeScript's `sortAndDeduplicateDiagnostics` does. Equal means the same
+    /// node range, the same source (the plugin's [`crate::Plugin::diagnostic_source`] standing in for a `None`
+    /// source; it renders as the code) and the same message text, the hint included as the line under the message;
+    /// the category and the related information are not compared. Of a plugin diagnostic and the diagnostics equal
+    /// to it, reported by this file or any other (another plugin, another file's hook at the same node of a third
+    /// file, roblox-ts itself), the one first in TypeScript 5.9's `compareDiagnostics` order is kept: the one with
+    /// more related information; then a plugin's before a compiler diagnostic (stock adds transformer diagnostics
+    /// first and sorts stably), then by roblox-ts's transform order and report order.
+    /// Watch and incremental builds keep the same copy as a clean build: the choice is made over every file's list,
+    /// the cached lists of files not transformed again included, as each file's own transform reported it.
+    fn report(&mut self, diagnostic: PluginDiagnostic);
+
+    // --- build inputs (docs/design.md §14) ---
+
+    /// An environment variable of the process, read while this file is transformed, recorded as an input of this
+    /// file.
+    ///
+    /// **Value.** What [`crate::SetupBackend::env`] returns for the same name in the same build: one snapshot of the
+    /// process environment per build (in watch it does not change). Only the process environment: files such as
+    /// `.env` are the plugin's to read in setup ([`crate::SetupBackend::read_input`]) and to layer (Flamework puts
+    /// the process environment over `.env.local` over `.env`).
+    ///
+    /// **Contract for an override.** Records `(plugin, name, value)` against the current file, kept with the file's
+    /// cached part and replaced when the file is transformed again. A build in a new process (incremental) that
+    /// reads a different value for a recorded name transforms the file again, then runs `finish`. Refused in
+    /// `classify_symbol` (the phase table): an internal error naming the plugin, and `None`.
+    ///
+    /// **Default:** the process environment through `std::env::var` (a name the environment cannot hold is unset),
+    /// recording nothing.
+    fn env(&mut self, name: &str) -> Option<String> {
+        crate::glob::process_env(name)
+    }
+
+    /// Matches a glob under `root` (an absolute directory) and records it as an input of this file: the file's output
+    /// may depend on the matches. Returns `matcher.expand(root)` as it is.
+    ///
+    /// **Contract for an override.**
+    /// - Returns `matcher.expand(root)` unchanged, and records `(plugin, root, pattern, matcher, answer)` against
+    ///   the current file, kept with its cached part and replaced when the file is transformed again. One plugin's
+    ///   records with an equal `(root, pattern)` in one file are one record: the plugin guarantees that an equal
+    ///   pattern means an equal matcher.
+    /// - Watch: the compiler watches `root` recursively, files and directories (its nearest existing ancestor
+    ///   while it does not exist). After an add, delete or rename under it that [`GlobMatcher::affected_by`]
+    ///   accepts, it calls `expand` again, before the rebuild's transform. If the answer differs from the recorded
+    ///   one, the file is transformed again (and `finish` runs). A rename is a delete plus an add.
+    /// - A build in a new process has the recorded answer but no matcher: it transforms every cached file with a
+    ///   recorded glob again (the file records it anew).
+    /// - Refused in `classify_symbol` (the phase table): an internal error naming the plugin, and no matches.
+    ///
+    /// **Default:** `matcher.expand(root)`, recording nothing.
+    fn record_glob(
+        &mut self,
+        root: &Path,
+        pattern: &str,
+        matcher: Arc<dyn GlobMatcher>,
+    ) -> Vec<String> {
+        let _ = pattern;
+        crate::glob::expand_unrecorded(root, &*matcher)
+    }
+}
+
+/// The context of one hook call. See [`CxBackend`] for what each primitive guarantees; the methods here forward
+/// to it, turning [`Aborted`] into [`Abort`].
+pub struct Cx<'a> {
+    backend: &'a mut dyn CxBackend,
+}
+
+impl<'a> Cx<'a> {
+    /// Wraps the compiler's backend for one hook call.
+    pub fn new(backend: &'a mut dyn CxBackend) -> Cx<'a> {
+        Cx { backend }
+    }
+
+    // --- program, file, checker ---
+
+    /// The program ([`CxBackend::program`]).
+    pub fn program(&self) -> &'static Program {
+        self.backend.program()
+    }
+
+    /// The compiler options ([`CxBackend::options`]).
+    pub fn options(&self) -> P<CompilerOptions> {
+        self.backend.options()
+    }
+
+    /// The file being transformed: source, index, paths, Rojo facts.
+    pub fn file(&self) -> &FileInfo {
+        self.backend.file()
+    }
+
+    /// This instance's checker, for type queries. Raw tsrs: names follow tsrs's on every rebase.
+    pub fn checker(&mut self) -> &mut Checker {
+        self.backend.checker()
+    }
+
+    /// The project services ([`CxBackend::project`]).
+    pub fn project(&self) -> &ProjectServices {
+        self.backend.project()
+    }
+
+    /// `checker.getPropertiesOfType(t)` in TypeScript 7.1's order (tsrs's `get_properties_of_type`). Plugins lay wire
+    /// formats out in this order (Flamework's guards and serializer), so it is deterministic:
+    /// - an object type (class, interface, type literal, mapped type, instantiation) lists its members as
+    ///   TypeScript 7's `getNamedMembers` sorts them: a class's or interface's own members first, then the rest;
+    ///   each group by declaration (its first declaration's file in program order, then its position), and the
+    ///   members without a declaration after those with one, by name (code unit order). So `Record<"b" | "a", V>` is
+    ///   `a, b`, `Pick<T, K>` and `Partial<T>` follow `T`'s declarations, and `C extends B extends A` lists `A`'s
+    ///   members before `B`'s;
+    /// - a union lists its constituents' properties in TypeScript 7's union order (`compareTypes`: by type kind,
+    ///   then name, declaration and type arguments), up to the first constituent without an index signature; an
+    ///   intersection, each part's in turn, as written.
+    ///
+    /// None of it depends on type ids, the checker count, the checker that answers, or whether the build is clean, a
+    /// watch rebuild or an incremental one (`rbxts_transform/tests/property_order.rs`). It does depend on the
+    /// program's file order where a type takes members declared in two files (bases from two files, a global
+    /// interface declared twice): an edit that moves a file in the program (a new import in an earlier file, a
+    /// rename) can move them. And TypeScript 7's test for an own member (`isDeclarationContainedBy`) compares
+    /// offsets without files: an inherited member declared in another file at offsets inside the class's or
+    /// interface's declaration counts as its own, so an edit that moves those offsets can move the member between
+    /// the two groups. TypeScript 7.1 lists the same (`tsc` 7.1.0-beta's `getPropertiesOfType`, checked on
+    /// `rbxts_transform/tests/plugin_fixtures/props`).
+    pub fn properties_of_type(&mut self, t: P<Type>) -> Vec<P<Symbol>> {
+        self.backend.checker().get_properties_of_type_exported(t).to_vec()
+    }
+
+    /// Module resolution from a file ([`CxBackend::resolve_module`]).
+    pub fn resolve_module(
+        &self,
+        specifier: &str,
+        from: P<SourceFile>,
+    ) -> Option<ResolvedModuleInfo> {
+        self.backend.resolve_module(specifier, from)
+    }
+
+    /// The package declaring a symbol ([`CxBackend::declaring_package`]).
+    pub fn declaring_package(&self, symbol: P<Symbol>) -> Option<Arc<PackageInfo>> {
+        self.backend.declaring_package(symbol)
+    }
+
+    // --- lowering ---
+
+    /// Compiles an original expression ([`CxBackend::compile_expr`]).
+    pub fn compile_expr(&mut self, node: P<Node>) -> PResult<LuauExpr> {
+        self.backend.compile_expr(node).map_err(abort)
+    }
+
+    /// Compiles an original expression as the initializer of a local named `name`: an optional chain's temporary is
+    /// named after it, as roblox-ts names it ([`CxBackend::compile_expr_named`]).
+    pub fn compile_expr_named(&mut self, node: P<Node>, name: &str) -> PResult<LuauExpr> {
+        self.backend.compile_expr_named(node, name).map_err(abort)
+    }
+
+    /// Compiles expressions in evaluation order ([`CxBackend::compile_in_order`]).
+    pub fn compile_in_order(&mut self, nodes: &[P<Node>]) -> PResult<Vec<LuauExpr>> {
+        self.backend.compile_in_order(nodes).map_err(abort)
+    }
+
+    /// The compiled, nil-checked receiver of a method call ([`CxBackend::compile_receiver`]).
+    pub fn compile_receiver(&mut self, call: &CallSite) -> PResult<LuauExpr> {
+        self.backend.compile_receiver(call).map_err(abort)
+    }
+
+    /// The call with another callee or argument slots ([`CxBackend::compile_call`]).
+    pub fn compile_call(
+        &mut self,
+        call: &CallSite,
+        callee: Callee,
+        args: Vec<Arg>,
+    ) -> PResult<LuauExpr> {
+        self.backend.compile_call(call, callee, args).map_err(abort)
+    }
+
+    /// The call with another callee or argument slots, `Arg::Deferred(i)` slots built by `build(cx, i)` when the
+    /// lowering reaches them ([`CxBackend::compile_call_with`]): generated values among the written arguments, named
+    /// in argument order as a TS transformer's are.
+    pub fn compile_call_with(
+        &mut self,
+        call: &CallSite,
+        callee: Callee,
+        args: Vec<Arg>,
+        mut build: impl FnMut(&mut Cx<'_>, usize) -> PResult<LuauExpr>,
+    ) -> PResult<LuauExpr> {
+        let mut build = |backend: &mut dyn CxBackend, index: usize| {
+            let mut cx = Cx::new(backend);
+            build(&mut cx, index).map_err(|_| Aborted)
+        };
+        self.backend.compile_call_with(call, callee, args, &mut build).map_err(abort)
+    }
+
+    /// An object literal with edits ([`CxBackend::compile_object_literal`]).
+    pub fn compile_object_literal(
+        &mut self,
+        node: P<Node>,
+        edits: ObjectEdits,
+    ) -> PResult<LuauExpr> {
+        self.backend
+            .compile_object_literal(node, edits)
+            .map_err(abort)
+    }
+
+    /// An object literal with edits whose deferred values (`ObjectEdits::replace_deferred`,
+    /// `ObjectEdits::append_deferred`) are built by `build(cx, index)` when the lowering reaches their fields
+    /// ([`CxBackend::compile_object_literal_with`]): a TS transformer's rebuilt literal whose generated values have
+    /// statements of their own, run at their place in the emitted order.
+    pub fn compile_object_literal_with(
+        &mut self,
+        node: P<Node>,
+        edits: ObjectEdits,
+        mut build: impl FnMut(&mut Cx<'_>, usize) -> PResult<LuauExpr>,
+    ) -> PResult<LuauExpr> {
+        let mut build = |backend: &mut dyn CxBackend, index: usize| {
+            let mut cx = Cx::new(backend);
+            build(&mut cx, index).map_err(|_| Aborted)
+        };
+        self.backend.compile_object_literal_with(node, edits, &mut build).map_err(abort)
+    }
+
+    /// A binary operation on original operands ([`CxBackend::compile_binary`]).
+    pub fn compile_binary(
+        &mut self,
+        op: BinOp,
+        left: P<Node>,
+        right: P<Node>,
+    ) -> PResult<LuauExpr> {
+        self.backend.compile_binary(op, left, right).map_err(abort)
+    }
+
+    // --- prereqs and placement ---
+
+    /// A statement that runs before the expression being built ([`CxBackend::prereq`]).
+    pub fn prereq(&mut self, stmt: LuauStmt) {
+        self.backend.prereq(stmt);
+    }
+
+    /// Binds a value to a temporary local in the prereqs ([`CxBackend::push_to_var`]).
+    pub fn push_to_var(&mut self, value: LuauExpr, hint: &str) -> LuauExpr {
+        self.backend.push_to_var(value, hint)
+    }
+
+    /// Runs `f` with a fresh prereq scope and returns its result with the statements it emitted, instead of
+    /// letting them reach the enclosing scope (for wrapping them in a `do` block, a function, or a branch).
+    ///
+    /// `end_capture` runs on every exit: when `f` returns `Err` the scope is closed and its statements are
+    /// dropped, and when `f` panics the scope is closed before the panic continues, so the backend's scope stack
+    /// stays balanced for the per-file panic handler.
+    pub fn capture<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> PResult<T>,
+    ) -> PResult<(T, Vec<LuauStmt>)> {
+        self.backend.begin_capture();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut *self)));
+        let statements = self.backend.end_capture();
+        match result {
+            Ok(result) => result.map(|value| (value, statements)),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    /// Statements before the current root statement ([`CxBackend::insert_before_root_statement`]).
+    pub fn insert_before_root_statement(&mut self, stmts: impl IntoIterator<Item = LuauStmt>) {
+        self.backend
+            .insert_before_root_statement(stmts.into_iter().collect());
+    }
+
+    /// Statements before the nearest TS statement around the current node, as Flamework's `prereqList` places them
+    /// ([`CxBackend::insert_before_statement`]).
+    pub fn insert_before_statement(&mut self, stmts: impl IntoIterator<Item = LuauStmt>) {
+        self.backend
+            .insert_before_statement(stmts.into_iter().collect());
+    }
+
+    /// Statements after the file's imports ([`CxBackend::header`]).
+    pub fn header(&mut self, stmts: impl IntoIterator<Item = LuauStmt>) {
+        self.backend.header(stmts.into_iter().collect());
+    }
+
+    /// A hoisted local ([`CxBackend::hoist`]).
+    pub fn hoist(&mut self, value: LuauExpr, hint: &str) -> LuauExpr {
+        self.backend.hoist(value, hint)
+    }
+
+    /// A hoisted local that may spill into a table ([`CxBackend::hoist_spillable`]).
+    pub fn hoist_spillable(&mut self, value: LuauExpr, hint: &str) -> LuauExpr {
+        self.backend.hoist_spillable(value, hint)
+    }
+
+    /// A hoisted local with a plain name (`name`, else `name_1`, …) that may spill into a table
+    /// ([`CxBackend::hoist_spillable_named`]).
+    pub fn hoist_spillable_named(&mut self, value: LuauExpr, name: &str) -> LuauExpr {
+        self.backend.hoist_spillable_named(value, name)
+    }
+
+    /// An imported value ([`CxBackend::import_named`]).
+    pub fn import_named(&mut self, specifier: &str, export: &str) -> PResult<LuauExpr> {
+        self.backend.import_named(specifier, export).map_err(abort)
+    }
+
+    /// An imported value, ordered with the plugin imports as if asked for at `at` ([`CxBackend::import_named_at`]).
+    pub fn import_named_at(&mut self, specifier: &str, export: &str, at: P<Node>) -> PResult<LuauExpr> {
+        self.backend.import_named_at(specifier, export, at).map_err(abort)
+    }
+
+    /// `TS.<object>.<member>`, a member of the roblox-ts runtime library, with the file's `local TS`
+    /// ([`CxBackend::runtime_member`]).
+    pub fn runtime_member(&mut self, object: &str, member: &str) -> LuauExpr {
+        self.backend.runtime_member(object, member)
+    }
+
+    /// The Luau string roblox-ts emits for a string literal a TS transformer made with
+    /// `factory.createStringLiteral(text)` ([`crate::synthesized_string`]). Needs no compiler state.
+    pub fn synthesized_string(&self, text: &str) -> LuauExpr {
+        crate::synthesized_string(text)
+    }
+
+    /// Keeps an import alive ([`CxBackend::mark_import_used`]).
+    pub fn mark_import_used(&mut self, alias_declaration: P<Node>) {
+        self.backend.mark_import_used(alias_declaration);
+    }
+
+    /// Asks the compiler to elide an import whose value uses this plugin removed, if nothing it emits still
+    /// needs it ([`CxBackend::request_import_elision`]).
+    pub fn request_import_elision(&mut self, alias_declaration: P<Node>) {
+        self.backend.request_import_elision(alias_declaration);
+    }
+
+    /// A unique temporary local name ([`CxBackend::temp_id`]).
+    pub fn temp_id(&mut self, hint: &str) -> LuauIdent {
+        self.backend.temp_id(hint)
+    }
+
+    /// Whether a local can take this name ([`CxBackend::is_usable_local_name`]).
+    pub fn is_usable_local_name(&self, name: &str) -> bool {
+        self.backend.is_usable_local_name(name)
+    }
+
+    /// Local counts of the Luau built so far, exact only for code already emitted ([`CxBackend::locals`]).
+    pub fn locals(&self) -> LocalCounts {
+        self.backend.locals()
+    }
+
+    /// A string literal filled in by this plugin's `finish` ([`crate::FinishCx::resolve_late`]) under the same
+    /// `key`. Keys are per plugin; the same key may be handed out any number of times. A value may change between
+    /// builds (cached files using it are re-rendered); see the contract on [`CxBackend::late_string`].
+    pub fn late_string(&mut self, key: &str) -> LuauExpr {
+        self.backend.late_string(key)
+    }
+
+    /// A late string spelled as [`Cx::synthesized_string`] spells its value, for a value Flamework's TS transformer
+    /// made with `factory.createStringLiteral` ([`CxBackend::late_string_synthesized`]). The same key and contract
+    /// as [`Cx::late_string`]: only the spelling differs.
+    pub fn late_string_synthesized(&mut self, key: &str) -> LuauExpr {
+        self.backend.late_string_synthesized(key)
+    }
+
+    /// A Luau comment before the next statement ([`CxBackend::comment`]).
+    pub fn comment(&mut self, text: &str) {
+        self.backend.comment(text);
+    }
+
+    // --- source facts ---
+
+    // --- evaluation order ---
+
+    /// What evaluating `expression` may do (roblox-ts's `getEffects`, [`crate::effects::effects_of`]): for ordering a
+    /// plugin's values as `ensureTransformOrder` and `createOrderedPropertyCall` do. Needs no compiler state.
+    pub fn effects_of(&self, expression: &LuauExpr) -> crate::effects::Effects {
+        crate::effects::effects_of(expression)
+    }
+
+    /// What running `statements` may do (`getEffects` of a statement list, [`crate::effects::effects_of_statements`]):
+    /// the prereqs a value's compilation emitted.
+    pub fn effects_of_statements(&self, statements: &[LuauStmt]) -> crate::effects::Effects {
+        crate::effects::effects_of_statements(statements)
+    }
+
+    /// `receiver[key](receiver, args…)` lowered as roblox-ts lowers an element call whose receiver, key and arguments
+    /// are compiled already (`transformElementCallExpressionInner` with `ensureTransformOrder` and
+    /// `createOrderedPropertyCall`): what a TS transformer's `x[KEY](a, b)` becomes, for a plugin that builds it.
+    ///
+    /// `key` and each argument come with the statements compiling them emitted (capture them with [`Cx::capture`]).
+    /// In roblox-ts's order and with its effect analysis ([`crate::effects`]): a late-read `receiver` is bound to a
+    /// local (`_exp`) before a key with effects; the key's statements run; the arguments' statements run in order,
+    /// an earlier argument bound to a local when a later one's could change it (`ensureTransformOrder`); with
+    /// `method`, the receiver is passed first and bound (`_self`) unless it is simple and the lookup and arguments
+    /// cannot change it; the looked-up function is bound (`_fn`) when the arguments could change the lookup. Every
+    /// statement goes to the current prereq scope; the call is returned. A roblox-ts builtin method is not
+    /// recognised here (the receiver and key are Luau, not TypeScript nodes), so it is never `receiver:key(…)`.
+    pub fn ordered_element_call(
+        &mut self,
+        receiver: LuauExpr,
+        key: (LuauExpr, Vec<LuauStmt>),
+        args: Vec<(LuauExpr, Vec<LuauStmt>)>,
+        method: bool,
+    ) -> PResult<LuauExpr> {
+        use crate::effects::{effects_commute, effects_of, effects_of_statements, is_late_read, join_effects};
+        let indexable = |e: LuauExpr| if e.is_indexable() { e } else { rbxts_luau::create::paren(e) };
+        let (key, key_statements) = key;
+        // `transformElementCallExpressionInner`: a late-read receiver is held before a key with effects
+        let later = join_effects(
+            effects_of_statements(&key_statements),
+            &(if is_late_read(&receiver) { effects_of(&key) } else { crate::effects::Effects::none() }),
+        );
+        let mut base = if effects_commute(&effects_of(&receiver), &later) {
+            receiver
+        } else {
+            self.push_to_var(receiver, "exp")
+        };
+        for statement in key_statements {
+            self.prereq(statement);
+        }
+        // `ensureTransformOrder` over the compiled arguments: the statements stay with the call, as its prereqs
+        let mut captures = vec![false; args.len()];
+        let mut suffix = crate::effects::Effects::none();
+        for i in (0..args.len()).rev() {
+            let (expression, statements) = &args[i];
+            let effects = effects_of(expression);
+            captures[i] = !effects_commute(&effects, &suffix);
+            if captures[i] {
+                suffix = join_effects(effects, &suffix);
+            }
+            suffix = join_effects(effects_of_statements(statements), &suffix);
+        }
+        let mut statements: Vec<LuauStmt> = Vec::new();
+        let mut values = Vec::with_capacity(args.len());
+        for ((expression, arg_statements), capture) in args.into_iter().zip(captures) {
+            statements.extend(arg_statements);
+            if capture {
+                let (value, held) = self.capture(|cx| Ok(cx.push_to_var(expression, "exp")))?;
+                statements.extend(held);
+                values.push(value);
+            } else {
+                values.push(expression);
+            }
+        }
+        // `createOrderedPropertyCall` with an index key
+        let prereq_effects = effects_of_statements(&statements);
+        let mut callee = rbxts_luau::create::computed_index(indexable(base.clone()), key.clone());
+        let lookup_effects = effects_of(&callee);
+        let capture_callee = !effects_commute(&lookup_effects, &prereq_effects);
+        let receiver_moves = !effects_commute(&effects_of(&base), &join_effects(lookup_effects, &prereq_effects));
+        if method && (!base.is_simple() || receiver_moves) {
+            base = self.push_to_var(base, "self");
+            callee = rbxts_luau::create::computed_index(indexable(base.clone()), key);
+        }
+        if capture_callee {
+            callee = self.push_to_var(callee, "fn");
+        }
+        for statement in statements {
+            self.prereq(statement);
+        }
+        let mut call_args = Vec::with_capacity(values.len() + 1);
+        if method {
+            call_args.push(base);
+        }
+        call_args.extend(values);
+        Ok(rbxts_luau::create::call(callee, call_args))
+    }
+
+    /// The node's UTF-16 start, with TypeScript's line counting ([`CxBackend::utf16_pos`]).
+    pub fn utf16_pos(&self, node: P<Node>) -> Utf16Pos {
+        self.backend.utf16_pos(node)
+    }
+
+    /// The node's UTF-16 width ([`CxBackend::utf16_width`]).
+    pub fn utf16_width(&self, node: P<Node>) -> u32 {
+        self.backend.utf16_width(node)
+    }
+
+    /// The node's source text ([`CxBackend::source_text`]).
+    pub fn source_text(&self, node: P<Node>) -> &'static str {
+        self.backend.source_text(node)
+    }
+
+    /// A declaration's JSDoc tags ([`CxBackend::jsdoc_tags`]).
+    pub fn jsdoc_tags(&mut self, declaration: P<Node>) -> Rc<[JsDocTag]> {
+        self.backend.jsdoc_tags(declaration)
+    }
+
+    /// The JSDoc tags of every declaration of `symbol`, in declaration order.
+    pub fn symbol_jsdoc_tags(&mut self, symbol: P<Symbol>) -> Vec<JsDocTag> {
+        let mut tags = Vec::new();
+        for &declaration in symbol.declarations() {
+            tags.extend(self.backend.jsdoc_tags(declaration).iter().cloned());
+        }
+        tags
+    }
+
+    /// The file's checker diagnostics ([`CxBackend::file_diagnostics`]).
+    pub fn file_diagnostics(&self) -> &[P<Diagnostic>] {
+        self.backend.file_diagnostics()
+    }
+
+    // --- diagnostics ---
+
+    /// Records an error at `node` and returns the [`Abort`] to return: `return Err(cx.error(node, "…"))`.
+    pub fn error(&mut self, node: P<Node>, message: impl Into<String>) -> Abort {
+        self.backend.report(PluginDiagnostic::error(node, message));
+        Abort(())
+    }
+
+    /// Records a warning at `node`.
+    pub fn warning(&mut self, node: P<Node>, message: impl Into<String>) {
+        self.backend
+            .report(PluginDiagnostic::warning(node, message));
+    }
+
+    /// Records a diagnostic. Returns `Some(Abort)` when it is an error, for `if let Some(a) = cx.report(d)
+    /// { return Err(a) }`.
+    pub fn report(&mut self, diagnostic: PluginDiagnostic) -> Option<Abort> {
+        let is_error = diagnostic.category == tsrs_diagnostics::Category::Error;
+        self.backend.report(diagnostic);
+        is_error.then_some(Abort(()))
+    }
+
+    // --- build inputs ---
+
+    /// An environment variable of the process, recorded as an input of this file ([`CxBackend::env`]). The same
+    /// value [`crate::SetupCx::env`] gives in this build.
+    pub fn env(&mut self, name: &str) -> Option<String> {
+        self.backend.env(name)
+    }
+
+    /// Matches a glob under the absolute directory `root`, recorded as an input of this file: in watch, a change in
+    /// the matches transforms the file again ([`CxBackend::record_glob`]). `pattern` names the glob: one pattern,
+    /// one matcher.
+    pub fn record_glob(
+        &mut self,
+        root: impl AsRef<Path>,
+        pattern: &str,
+        matcher: impl GlobMatcher,
+    ) -> Vec<String> {
+        self.backend
+            .record_glob(root.as_ref(), pattern, Arc::new(matcher))
+    }
+}
+
+fn abort(_: Aborted) -> Abort {
+    Abort(())
+}

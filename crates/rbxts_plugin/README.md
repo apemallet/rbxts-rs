@@ -1,0 +1,133 @@
+# rbxts_plugin
+
+The plugin API of rbxts-rs: the traits a compiled-in plugin implements, and the services the compiler offers it
+(docs/design.md §11, with the build lifecycle of §14). `flamework_rs` (in its own repository, flamework-rs) is built on
+it; the compiler (`rbxts_transform`) implements the backend traits.
+
+- `Plugin` (factory), `PluginInstance` (per checker), `Plugin::FilePart` (per file), `Plugin::State` (persistent).
+- `Cx` / `SetupCx` / `FinishCx`: thin wrappers over the compiler's `CxBackend` / `SetupBackend` / `FinishBackend`.
+- `Interest`: which nodes an instance wants; the compiler never calls a plugin for anything else.
+- `erased`: `erase(plugin)` for the compiler's plugin list (`Box<dyn DynPlugin>`).
+- `escape_luau_string` / `text_literal`: plain text to Luau string literals (late strings use the same escaping).
+
+## Lifecycle
+
+```text
+                       ┌──────────── one build (Clean | Incremental | WatchRebuild{generation}) ─────────────┐
+ committed State ──clone──▶ working State
+                       │
+ Shared kept? ──yes──▶ rebuild_start(shared, state, changes) ──KeepShared──┐
+ (WatchRebuild only; kept only with the committed state it was made from)  │
+     │ no: Clean, Incremental, last build did not commit,         RerunSetup │
+     │     or a build input read by setup changed                            │
+     ▼                                                             ▼        │
+ setup(SetupCx, &mut state) ──▶ Arc<Shared>  ◀────────────────────────────┘
+     │   reads files/env/globs only via cx (build inputs: watched + hashed)
+     ▼
+ per checker thread: instance(Arc<Shared>, CheckerInfo) ──▶ interest(&mut Interest)
+     │   per file of the affected closure, in transform order on that checker:
+     │     begin_file ─▶ claim hooks (call, property_key, assignment, expression, statement)
+     │                   (cx.env / cx.record_glob: inputs of this file)
+     │                ─▶ class (static-block position) ─▶ end_file ──▶ FilePart
+     ▼
+ finish(shared, &mut state, parts of ALL current files sorted by FileIndex, FinishCx)
+     │   resolve_late(key, text) for the keys of every current file · write_artifact · write_state_file
+     │   remove_artifact · remove_empty_dir · record_glob · read_dir / exists / read_file · watch_dir · warn_at
+     ▼
+ compiler: late-string key check ─▶ render ─▶ commit (only when the build has no errors):
+     1 Luau + include files   2 plugin artifacts   3 stale outputs/artifacts deleted
+     4 plugin state files, then the compiler's incremental state ──▶ working State becomes committed,
+                                                                     and the Shared is kept with it
+ no commit (errors or Fatal) ──▶ working State and the Shared made by this build are dropped
+```
+
+- A build with errors writes nothing and keeps the committed state. The compiler keeps a `Shared` only together
+  with the state it was made from: a `Shared` made by a build that does not commit (errors or `Fatal`) is dropped,
+  and the next build runs `setup` again on the committed state. In watch mode a `Fatal` is reported and the
+  watcher keeps running.
+- `rebuild_start` runs only on watch rebuilds that have a kept `Shared`, never on `Clean` or `Incremental` builds.
+- `FilePart`s and `State` outlive programs: no handles (`P<…>`, program text) and no `FileIndex` in them; key by
+  `cx.file().path`.
+- Late-string values may change between builds; the compiler re-renders cached files whose values changed, but
+  plugins should keep committed values stable.
+- Instances live for one build: their caches may key on nodes. Cross-file state goes in `FilePart`s only.
+- A plugin never writes files itself; it queues them through `FinishCx`.
+- `encode_file_part` / `decode_file_part` (default `None`) let the compiler keep file parts on disk for
+  incremental builds in a new process; without them those files are transformed again.
+
+## Porting from today's TypeScript plugin API
+
+| `@flamework-experimental/transformer-plugin` / TS transformers | rbxts_plugin / flamework_rs |
+| --- | --- |
+| `registerPlugin(api => …)`, `registerMacroType(id, fn)` | `impl flamework_rs::MacroType` + `.macro_type("id", value)` in the bin's `main`; a generic TS transformer becomes `impl Plugin` |
+| a ts-patch `plugins` entry `{ transform }` | `PluginInfo::tsconfig_transform`; options from `SetupCx::tsconfig_entry` or Rust fields set in `main` |
+| `api.options` / `api.version` | fields of the plugin value / `PluginInfo::version` (`flamework_rs::VERSION`) |
+| `MacroContext.hoist(expr, name)` / `hoistStatement(s)` | `cx.hoist(expr, name)` / `cx.insert_before_root_statement([s])` |
+| `MacroContext.error(msg)` / `warning(msg)` | `return Err(cx.error(node, msg))` / `cx.warning(node, msg)` |
+| `Diagnostics.error` + `catchDiagnostic` | `PResult` / `Abort`; `cx.report(PluginDiagnostic { related, .. })` for related info |
+| `ctx.fileName` | `cx.file().path` / `cx.file().relative_path` |
+| visiting every node and matching a call | `Interest::calls_by_symbol` + `classify_symbol`, `calls_by_receiver`, `calls_by_callee_marker` |
+| visiting every node of a kind | `Interest::expressions(kind, tag)` / `statements(kind, tag)` (slow path) |
+| emitting TS for roblox-ts to compile | return Luau; lower user code with `cx.compile_expr` / `compile_in_order` / `compile_call` / `compile_object_literal` / `compile_binary` |
+| `factory.updateCallExpression(…, args)` | `cx.compile_call(call, Callee::Original, vec![Arg::Original(n), Arg::Luau(e), Arg::Nil])` |
+| a generated argument among written ones (built while visiting them) | `cx.compile_call_with(call, callee, vec![Arg::Original(a), Arg::Deferred(0)], \|cx, i\| …)` |
+| replacing a call node inside `a?.b.m()` (the chain goes) | `Interest::calls_chain_outer`: the chain's outer call offered first (`CallSite::chain_outer`) |
+| `obj[KEY](…)` built by the transformer | `cx.ordered_element_call(receiver, key, args, method)`; the order analysis itself is `rbxts_plugin::effects` |
+| rewriting `obj.m(…)` to `obj["k"](…)` | `PluginInstance::property_key_answer` with `KeyAnswer::element("k")` |
+| a literal rebuilt in another member order | `ObjectEdits { order: FieldOrder::Emitted(order), .. }` |
+| a generated value with statements of its own in a rebuilt literal (run at its place) | `cx.compile_object_literal_with(node, ObjectEdits { replace_deferred, append_deferred, .. }, \|cx, i\| …)` |
+| a written member (an accessor too) the rebuilt literal leaves out | `ObjectEdits { drop: vec![member], .. }` |
+| binding a node to `const name = <node>` for roblox-ts to compile (the chain temporary `_name`) | `cx.compile_expr_named(node, name)`, then `local name = value` |
+| the chain IIFE around a receiver | `cx.compile_receiver(call)` (nil-checked by the chain lowering) |
+| `typeToTypeNode` / casts so the re-check passes | gone: nothing is re-checked |
+| an import whose only value uses the rewrite removed (TS elided it after the rewrite) | `cx.request_import_elision(alias)`; `cx.mark_import_used(alias)` for the opposite |
+| the Type facade (`isUnion`, `getFields`, `isLiteral`, …) | `flamework_rs::MacroCx` queries (`constituents`, `fields`, `literal`, …); anything else `cx.checker()` (raw tsrs) |
+| `factory.expr.string(s)` | `rbxts_plugin::text_literal(s)` (plain text, escaped); `rbxts_luau::create::*` for the rest |
+| `factory.expr.identifier(n, true)` | `cx.temp_id(hint)` |
+| `getJSDocTags` | `cx.jsdoc_tags(declaration)` / `cx.symbol_jsdoc_tags(symbol)` (`{@link}` symbols resolved) |
+| `node.getStart()` / `getText()` / `getLineAndCharacterOfPosition` | `cx.utf16_pos(node)` / `cx.source_text(node)` / `cx.utf16_width(node)` |
+| ids decided at transform time from shared mutable state | `cx.late_string(key)` now, `FinishCx::resolve_late(key, text)` in `finish` (`cx.late_string_synthesized(key)` for an id made with `factory.createStringLiteral`) |
+| imports added while visiting out of source order (members before decorators) | `cx.import_named_at(module, export, at)` |
+| naming the compiler's incremental state in a remedy | `SetupCx::incremental_state_path()` |
+| `setTimeout(saveArtifacts)`, `fs.writeFileSync` | `FinishCx::write_artifact` / `write_state_file` (one write phase) |
+| reading config with `fs` / `process.env` | `SetupCx::read_input` / `env` (recorded as build inputs) |
+| `process.env` at transform time | `cx.env(name)` (recorded as an input of the file) |
+| `glob.sync(pattern, { root })` | `record_glob(root, pattern, matcher)` on `SetupCx`, `Cx` or `FinishCx`; the compiler matches again in watch |
+| `fs.rmdirSync(folder)` of an emptied artifact folder | `FinishCx::remove_empty_dir(folder)?` (the compiler removes folders its artifact diff empties by itself) |
+| `fs.existsSync` / `readdirSync` / `readFileSync` while writing artifacts | `FinishCx::exists` / `read_dir` / `read_file` (recorded: watch re-runs `finish` when an answer changes) |
+| a diagnostic `code` such as `" @scope/transformer"` | `Plugin::diagnostic_source` (per diagnostic: `PluginDiagnostic::with_source`) |
+| a numeric diagnostic `code` (`1117`, shown `TS1117`) | `PluginDiagnostic::with_code(1117)` |
+| `getPreEmitDiagnostics(program, file)` forwarded through `context.addDiagnostic` (unless `noSemanticDiagnostics`) | `Plugin::forwards_checker_diagnostics(shared)`; the explained ones `PluginInstance::explain_checker_diagnostic` |
+| `process.exit(1)` | `Err(Fatal::new(msg))` from `setup` / `finish` |
+
+## Known differences from TS5 Flamework builds
+
+Deliberate, practical only (a design decision):
+- **End-of-file comments** of a file a plugin saw: TS5 drops them (the TS transformer's printed file loses them);
+  rbxts-rs keeps them.
+- **`noSemanticDiagnostics` with a type error and a plugin error in the same file**: stock runs the transformers over
+  every file before checking, so it reports the plugin's error alone; rbxts-rs runs no plugin on a file that fails
+  checking, so it reports the type error. The build fails either way.
+- **A reused import's name shadowed at the use site** (`import_named`): when a local (a parameter, a variable, a
+  catch clause's variable) shadows the name of a user import Flamework's `addFileImport` reuses, rbxts-rs imports it
+  again under a fresh name (`t_1`) there; TS5 reads the local. The same for a field initializer shadowed by a
+  constructor parameter, or by a constructor local declared before `super(...)`: rbxts-rs imports again under a fresh
+  name, where TS5 reads that binding.
+
+TypeScript 7.1 where it differs from TypeScript 5 (the plugin API follows TypeScript 7.1, as the compiler does):
+- **Property order** (`Cx::properties_of_type`): TypeScript 7.1's `getPropertiesOfType` order, so fields laid out in
+  it (guards, serializer layouts, component attributes) follow it: members by declaration, inherited ones not in
+  their base's order, `Record` and `Pick` keys not by type id (`docs/tsrs.md`, "Property order for plugins").
+- **The names seam locals avoid** (`Cx::is_usable_local_name`, temporaries, `import_named` locals): TypeScript 7.1's
+  identifier set. A name used only in JSDoc is free; the text of any string literal in the file is taken (`name_1`).
+
+## Tests
+
+`tests/stamp.rs` runs a small plugin (`tests/support/stamp.rs`: JSDoc-tagged calls become string literals or late
+strings) against a mock compiler (`tests/support/mock.rs`) over a real tsrs program (`tests/fixture`), across
+checker counts and builds. `tests/contracts.rs` runs a misbehaving plugin (`tests/support/rogue.rs`) to check the
+contracts the compiler enforces: phases, `Err` without an error, unresolved late strings, no diagnostics from
+`classify_symbol`. The mock implements each contract as the compiler must. `tests/defaults.rs` checks the default
+implementations of the backend methods added for watch (`env`, `record_glob`, `remove_empty_dir`, `read_dir`,
+`exists`, `read_file`), the default `encode_file_part` / `decode_file_part` and the diagnostic sources. The
+compiler-side test of the real dispatch lives in `rbxts_transform`.
