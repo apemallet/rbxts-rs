@@ -78,8 +78,10 @@ machine load moves wall times.
 - `crates/rbxts_bench`: `rbxts-bench`, the measurement and parity harness.
 - `crates/rbxts_probe`: probes of tsrs behaviour the port relies on.
 - `crates/rbxts_test_plugins`, `crates/rbxts_test_support`: test plugins and test helpers.
+- `templates/compiler`: the per-project compiler package and its launcher, which templates copy ("A project's own
+  compiler" below).
 - `docs`: the design and the tsrs notes; `bench`: measurements; `tools`: Node scripts that record stock roblox-ts's
-  answers for the fixtures.
+  answers for the fixtures, the release tool (`release-binary.mjs`) and the launcher's tests (`test-launcher.mjs`).
 
 ## Plugins: writing one and compiling it in
 
@@ -98,15 +100,30 @@ flamework-rs repository is a complete example.
 
 ## Installing: one folder per version
 
+The main way to use rbxts-rs is now a project's own `compiler/` folder (below, "A project's own compiler"): its
+launcher downloads, or builds, the exact compiler the project pins, plugins included, on every machine and in CI. The
+ways in this section install a compiler outside any project: a plain `rbxtsc`, or a plugin build.
+
 Each version goes into a folder of its own, so projects on different versions live side by side (`<tools>` is any
 folder you keep them in). Install an exact version, never a range: upgrading is a deliberate change of folder.
 
+**Rokit (Windows x64): a release binary as a tool.** [Rokit](https://github.com/rojo-rbx/rokit) installs a release's
+binary and puts it on the path:
+
+```sh
+rokit add rbxts-rs/rbxts-rs@0.1.1 rbxtsc
+```
+
+That adds `rbxtsc = "rbxts-rs/rbxts-rs@0.1.1"` to the `rokit.toml` (the project's, or with `--global` the user's):
+the key names the command, `rbxtsc build`. Name an exact version; moving to another is editing that line (or `rokit
+add` again) and `rokit install`. It is the plain `rbxtsc`, without plugins.
+
 **Windows x64: download a release.** Each [release](https://github.com/rbxts-rs/rbxts-rs/releases) has
 `rbxts-rs-<version>-windows-x64.zip` (`rbxtsc.exe`, the license files and this README) and its SHA-256 in the
-release notes. Unzip it into `<tools>/rbxtsc-<version>/bin/`, for example for 0.1.0:
+release notes. Unzip it into `<tools>/rbxtsc-<version>/bin/`, for example for 0.1.1:
 
 ```powershell
-$v = "0.1.0"; $zip = "rbxts-rs-$v-windows-x64.zip"
+$v = "0.1.1"; $zip = "rbxts-rs-$v-windows-x64.zip"
 Invoke-WebRequest "https://github.com/rbxts-rs/rbxts-rs/releases/download/v$v/$zip" -OutFile $zip
 (Get-FileHash $zip -Algorithm SHA256).Hash   # compare with the release notes
 Expand-Archive $zip -DestinationPath "<tools>/rbxtsc-$v/bin"
@@ -118,12 +135,12 @@ Expand-Archive $zip -DestinationPath "<tools>/rbxtsc-$v/bin"
 # once: the Rust version rbxts-rs pins (rust-toolchain.toml)
 rustup toolchain install 1.99.1 --profile minimal
 # plain rbxtsc (no plugins), from this repository
-cargo +1.99.1 install --locked --git https://github.com/rbxts-rs/rbxts-rs --tag v0.1.0 rbxts_cli --root <tools>/rbxtsc-0.1.0
+cargo +1.99.1 install --locked --git https://github.com/rbxts-rs/rbxts-rs --tag v0.1.1 rbxts_cli --root <tools>/rbxtsc-0.1.1
 # a plugin build, for example Flamework's rbxtsc-fw from flamework-rs, one folder per version
 cargo +1.99.1 install --locked --git https://github.com/rbxts-rs/flamework-rs --tag v<version> rbxtsc_fw --root <tools>/fw-<version>
 ```
 
-That gives `<tools>/rbxtsc-0.1.0/bin/rbxtsc` and `<tools>/fw-<version>/bin/rbxtsc-fw` (`.exe` on Windows); `--rev
+That gives `<tools>/rbxtsc-0.1.1/bin/rbxtsc` and `<tools>/fw-<version>/bin/rbxtsc-fw` (`.exe` on Windows); `--rev
 <commit>` instead of `--tag` builds an unreleased commit.
 `+1.99.1` is the `channel` of the `rust-toolchain.toml` at the rev you install: `cargo install --git` builds with
 the toolchain of the folder it runs in, not the package's, so with an older default toolchain it fails with
@@ -141,7 +158,7 @@ afterwards.
   `--version` prints the roblox-ts version, as stock does.
 
 ```text
-rbxts-rs-version: 0.1.0
+rbxts-rs-version: 0.1.1
 rbxts-rs-commit: <the rbxts-rs commit it was built from, or unknown>
 rbxts-rs-dirty: <true when the tracked files it was built from had uncommitted changes, false, or unknown>
 tsrs-commit: <the tsrs fork commit>
@@ -155,6 +172,51 @@ flamework-rs depending on rbxts-rs by rev) reports the pinned rbxts-rs commit; a
 `unknown`. `rbxts-rs-dirty` looks at the workspace `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` and at `rbxts_cli`
 and the crates it depends on, without their tests (`crates/rbxts_cli/build.rs`); edits elsewhere in the checkout do
 not count.
+
+## A project's own compiler (`templates/compiler`)
+
+A project carries its compiler in a `compiler/` folder: a standalone Cargo package (`Cargo.toml` with its own
+`[workspace]`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `src/main.rs` registering its plugins), a
+`preset.json` and a Node launcher, `rbxtsc.mjs` (`node compiler/rbxtsc.mjs build`). The binary is not committed: the launcher keeps it in
+`compiler/bin/<target triple>/` with a stamp of the config hash it was made from, downloads the release's prebuilt
+binary when the config still hashes to the preset, and otherwise offers to build it with Rust. `templates/compiler`
+is the plain one (`rbxtsc`, no plugins), the source the template repositories copy; its README covers running,
+building, adding a plugin and changing versions. `node tools/test-launcher.mjs` tests the launcher (also run by
+`cargo test -p rbxts_cli --test launcher`).
+
+The skeleton's release profile is thin LTO over 16 codegen units, chosen by measuring a clean build of the package
+(rbxts-rs 0.1.0, fresh target folder, one desktop PC) and the binary's clean no-plugin builds of a real project
+(about 600 files) and of roblox-ts's tests project (7 rounds, interleaved, medians):
+
+| Profile | Build | Binary | Real project | Tests project |
+| --- | --- | --- | --- | --- |
+| fat LTO, 1 codegen unit (the workspace `release`) | 5 min 18 s | 21.2 MB | 1436 ms | 548 ms |
+| thin LTO, 16 codegen units (chosen) | 2 min 27 s | 22.7 MB | 1465 ms (+2%) | 577 ms (+5%) |
+| no LTO, 16 codegen units (`measure`) | 1 min 37 s | 22.8 MB | 1602 ms (+12%) | 646 ms (+18%) |
+
+### Release notes: the prebuilt binary
+
+The preset's binary is built from `templates/compiler` itself, so the preset's config hash is the hash of the files it
+was built from: `node tools/release-binary.mjs` builds it (release profile, temporary target folder) and writes
+`rbxts-rs-<version>-windows-x64.zip` and the fixed-name `rbxtsc-windows-x64.zip` (the binary as the only executable,
+LICENSE, THIRD-PARTY-NOTICES.md and this README as git has them at the tag), and prints the preset's `binaries` entry
+and the config hash. It publishes nothing. The skeleton pins `rbxts_cli` by git tag and `Cargo.lock` records that git
+source, so a release binary is built from the pushed tag, never through a `[patch]` (which rewrites the lock and the
+hash). The build is reproducible: two runs give byte-identical zips. The skeleton's `.cargo/config.toml` links Windows
+binaries with `/Brepro` (no link time, a content-hashed debug id), and the tool ignores rustflags from the environment
+and maps Cargo's home and the target folder out of the binary's paths (`--remap-path-prefix`). The order:
+
+1. push the tag `v<version>`;
+2. point `templates/compiler` at it (`rbxts_cli`'s `tag`, `cargo update -p rbxts_cli` there, `preset.json`'s
+   `version` and `config`, `binaries` emptied) and commit: `node templates/compiler/rbxtsc.mjs --where` prints the
+   config hash (`config:`) once the other edits are made, and the release tool refuses a preset whose `config` or
+   `version` does not match the skeleton;
+3. build with `node tools/release-binary.mjs`;
+4. create the GitHub release for the tag with the two zips;
+5. write the printed url and sha256 into `preset.json`'s `binaries` and commit.
+
+The tool's header has the details. Steps 2 and 5 land after the tag, so the skeleton inside a tag's own tree pins the
+previous release.
 
 ## The tsrs fork
 
@@ -191,6 +253,8 @@ follows TypeScript 7.1"). A project made by `npx rbxtsc init` needs these change
 
 rbxtsc prints errors in TypeScript 7's layout: pretty (colours, code frames, a summary) on a terminal, and plain
 `file(line,col): error TSnnnn: message` lines when piped or with `NO_COLOR` (`FORCE_COLOR` overrides), as `tsc` does.
+As in `tsc` 7.1, the tsconfig's `"pretty"` decides only the summary and the colour of the watch status lines:
+`true` adds the summary to plain errors, `false` leaves it out of pretty ones.
 
 The template's tsconfig, adapted (it builds with `@rbxts/services`, `@rbxts/t`, `@rbxts/react` and
 `@rbxts/react-roblox` imported):
@@ -284,14 +348,15 @@ The references are stock roblox-ts builds (roblox-ts master on TypeScript 5.9, `
 --allowCommentDirectives`) of roblox-ts's tests project (`tsconfig.bench.json`) and of a real project without
 Flamework; `--divergences crates/rbxts_bench/parity/divergences.json` classes the outputs that differ on purpose.
 
-**Linked `node_modules` (workspaces, junctions).** As stock roblox-ts does, rbxts-rs tells Roblox types apart by the
-real path of their declaration file: it must lie under the project's `node_modules/@rbxts/types`. When that folder
-(or `node_modules` itself) is a link to somewhere else, as in a pnpm or a monorepo workspace, nothing counts as a
-Roblox type: possibly-undefined arguments of Roblox calls are not wrapped in parentheses, the Roblox-type
-`instanceof` error is not reported, and the evaluation-order analysis no longer knows Roblox builtins such as
-`string.char` and method calls like `game:FindFirstChild`, so it moves them into temporaries. To get the usual output
-in such a layout, set `"preserveSymlinks": true` in the tsconfig (the linked path then counts), as stock needs too
-(`util/types.rs` `is_in_rbxts_types`, a roblox-ts bug kept for parity).
+**Linked `node_modules` (workspaces, junctions).** A linked `node_modules`, `node_modules/@rbxts` or package (pnpm,
+bun and workspace installs, a junction) compiles as a copied install does. Stock roblox-ts does not: it tells Roblox
+types apart by their declaration file's path as the program spells it, the real path, which must lie under the
+project's `node_modules/@rbxts/types` link path. Through a link nothing then counts as a Roblox type, and its output
+silently changes: possibly-undefined arguments of Roblox calls lose their parentheses (`tostring((f()))` becomes
+`tostring(f())`, which passes every value `f` returns), the Roblox-type `instanceof` error is not reported, and the
+evaluation-order analysis no longer knows Roblox builtins such as `string.char` and Roblox method calls, so it moves
+them into temporaries. rbxts-rs also tests the real path of `node_modules/@rbxts/types` (`util/types.rs`
+`is_in_rbxts_types`; the `junction_roblox_types` fixture).
 
 **Deliberate differences from stock (roblox-ts bugs fixed).** In outputs, the fixes the divergence manifest names
 (`crates/rbxts_bench/parity/divergences.json`, each with its description; the `stockfix` fixture). In diagnostics,

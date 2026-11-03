@@ -277,3 +277,102 @@ fn a_tsconfig_without_types_gets_the_line_to_add() {
     assert_eq!(output.status.code(), Some(0));
     assert!(root.path().join("out/init.luau").is_file());
 }
+
+/// The tsconfig's `"pretty"` decides only whether the error summary is printed, as in tsc 7.1 (its diagnostic reporter
+/// is built from the command line's options, its summary reporter from the tsconfig's): `true` adds the summary to
+/// plain diagnostics through a pipe and with `NO_COLOR` or `FORCE_COLOR=0`, `false` leaves it out of pretty diagnostics
+/// with `FORCE_COLOR=1`. The diagnostics follow the environment and the terminal alone, and without the option the
+/// summary follows them too (`FORCE_COLOR=1` pretty with the summary, a pipe plain without).
+#[test]
+fn the_tsconfig_pretty_option_decides_the_error_summary() {
+    let Some(node_modules) = node_modules_or_skip("cli::the_tsconfig_pretty_option") else { return };
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/diagnostics_pretty");
+    // a copy of its own (diagnostics_as_expected's would be the one the other test of the fixture uses)
+    let mut root = TempDir::new("cli-pretty-option");
+    copy_dir(&fixture.join("src"), &root.path().join("src"));
+    for name in ["tsconfig.json", "package.json"] {
+        std::fs::copy(fixture.join(name), root.path().join(name)).unwrap();
+    }
+    root.link("node_modules", &node_modules);
+    let pretty = std::fs::read_to_string(fixture.join("expected-stdout.txt")).unwrap();
+    let plain = std::fs::read_to_string(fixture.join("expected-plain.txt")).unwrap();
+    // tsc's error summary, from the line break before "Found"
+    let summary = &pretty[pretty.find("
+Found ").unwrap()..];
+    let pretty_alone = pretty.strip_suffix(summary).unwrap().to_owned();
+    let plain_summary = format!("{plain}{summary}");
+    let tsconfig = std::fs::read_to_string(root.path().join("tsconfig.json")).unwrap();
+    let build = |option: Option<bool>, env: &[(&str, &str)]| {
+        let text = match option {
+            Some(value) => {
+                let option = format!("\"compilerOptions\": {{\n\t\t\"pretty\": {value},");
+                tsconfig.replacen("\"compilerOptions\": {", &option, 1)
+            }
+            None => tsconfig.clone(),
+        };
+        std::fs::write(root.path().join("tsconfig.json"), text).unwrap();
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_rbxtsc"));
+        command.arg("build").current_dir(root.path());
+        for name in ["FORCE_COLOR", "NO_COLOR", "TERM"] {
+            command.env_remove(name);
+        }
+        command.envs(env.iter().copied());
+        let output = command.output().unwrap();
+        (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    // (tsconfig, environment, stdout)
+    type Case<'a> = (Option<bool>, &'a [(&'a str, &'a str)], &'a String);
+    let cases: [Case<'_>; 6] = [
+        (Some(true), &[], &plain_summary),
+        (Some(true), &[("NO_COLOR", "1")], &plain_summary),
+        (Some(true), &[("FORCE_COLOR", "0")], &plain_summary),
+        (Some(false), &[("FORCE_COLOR", "1")], &pretty_alone),
+        (None, &[("FORCE_COLOR", "1")], &pretty),
+        (None, &[], &plain),
+    ];
+    for (option, env, expected) in cases {
+        assert_eq!(build(option, env), (Some(1), expected.clone()), "pretty {option:?}, environment {env:?}");
+    }
+}
+
+/// The Roblox-type diagnostics through a linked install (`roblox_types_through_links`): `instanceof` on a Roblox
+/// type and `...` on one are errors whether `node_modules`, `node_modules/@rbxts` or each `@rbxts` package is a link
+/// (junction), as with a copied `node_modules` (stock roblox-ts tests the declaration file's real path against the
+/// link path and reports neither through a link).
+#[test]
+fn roblox_type_errors_are_reported_through_linked_installs() {
+    let Some(node_modules) = node_modules_or_skip("cli::roblox_types_through_links") else { return };
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/roblox_types_through_links");
+    let expected = std::fs::read_to_string(fixture.join("expected-stdout.txt")).unwrap();
+    assert!(expected.contains("The `instanceof` operator can only be used on roblox-ts classes!"));
+    assert!(expected.contains("Operator `...` is not allowed on Roblox types!"));
+    let packages: Vec<String> = std::fs::read_dir(node_modules.join("@rbxts"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    for layout in ["node_modules", "@rbxts", "packages"] {
+        let mut root = TempDir::new(&format!("cli-links-{layout}"));
+        for name in ["src", "tsconfig.json", "package.json"] {
+            let from = fixture.join(name);
+            if from.is_dir() {
+                copy_dir(&from, &root.path().join(name));
+            } else {
+                std::fs::copy(&from, root.path().join(name)).unwrap();
+            }
+        }
+        match layout {
+            "node_modules" => {
+                root.link("node_modules", &node_modules);
+            }
+            "@rbxts" => {
+                root.link("node_modules/@rbxts", &node_modules.join("@rbxts"));
+            }
+            _ => {
+                for package in &packages {
+                    root.link(&format!("node_modules/@rbxts/{package}"), &node_modules.join("@rbxts").join(package));
+                }
+            }
+        }
+        assert_eq!(rbxtsc_build(root.path(), "1"), (Some(1), expected.clone()), "{layout} linked");
+    }
+}
