@@ -12,16 +12,26 @@ rbxts-rs is a base to fork, not a product: there are no support promises. It has
 version; take a release or a rev and change what you need.
 
 **Starting a new project:** [rbxts-rs/template](https://github.com/rbxts-rs/template) is a minimal game on rbxts-rs
-(TypeScript 7, Rojo) whose `compiler/` downloads the release binary; for Flamework,
-[rbxts-rs/flamework-template](https://github.com/rbxts-rs/flamework-template). `templates/compiler` in this repository
-is only the `compiler/` folder those templates copy. An existing roblox-ts project: "Upgrading a roblox-ts project to
-rbxts-rs (TypeScript 7.1)" below.
+(TypeScript 7, Rojo); for Flamework, [rbxts-rs/flamework-template](https://github.com/rbxts-rs/flamework-template).
+Their `compiler/` folder (`templates/compiler` in this repository is that folder) runs the compiler on each platform:
 
-**Performance** (v0.1.3, Windows x64 desktop, medians): a clean build of a real 656-file project takes 1.06 s against
-stock roblox-ts's 16.3 s, with a peak memory of 255 MiB against 626 MiB; a watch rebuild after an edit to its
-most-imported file takes 0.54 s against 10.1 s. With Flamework (`rbxtsc-fw` 0.1.2 against stock with the TS
-transformer): 1.44 s against 33.6 s, and 0.71 s against 19.5 s. Every release's tables: `bench/RESULTS.md`, "Per
-release".
+- **Windows x64:** it downloads the release's prebuilt binary.
+- **Linux and macOS (x64 and arm64):** releases have no prebuilt binary for them, so it builds the compiler from
+  source with Rust (`RBXTSC_BUILD=1`, or `node compiler/rbxtsc.mjs --build`), a few minutes once per compiler
+  version. That needs rustup, a C and C++ compiler and CMake (`templates/compiler/README.md`, "Building with
+  Rust").
+- **Checked so far:** on Linux x64, a clean container with only those installed builds the template's compiler from
+  source and then the project, with output identical to Windows. Linux arm64 and macOS (x64 and arm64) are
+  cross-compiled and linked here (Linux arm64 also ran, under emulation, with identical output); the macOS builds
+  have not been run on a Mac yet.
+
+An existing roblox-ts project: "Upgrading a roblox-ts project to rbxts-rs (TypeScript 7.1)" below.
+
+**Performance** (v0.1.6, Windows x64 desktop, medians): a clean build of a real 656-file project takes 1.05 s against
+stock roblox-ts's 16.1 s, with a peak memory of 255 MiB against 635 MiB; a watch rebuild after an edit to its
+most-imported file takes 0.52 s against 9.03 s. With Flamework (`rbxtsc-fw` 0.1.4 against stock with the TS
+transformer): 1.15 s against 27.9 s (282 MiB against 1390 MiB), and 0.67 s against 13.2 s. Every release's tables:
+`bench/RESULTS.md`, "Per release".
 
 ## Status and what it promises
 
@@ -126,36 +136,38 @@ folder you keep them in). Install an exact version, never a range: upgrading is 
 binary and puts it on the path:
 
 ```sh
-rokit add rbxts-rs/rbxts-rs@0.1.6 rbxtsc
+rokit add rbxts-rs/rbxts-rs@0.1.7 rbxtsc
 ```
 
-That adds `rbxtsc = "rbxts-rs/rbxts-rs@0.1.6"` to the `rokit.toml` (the project's, or with `--global` the user's):
+That adds `rbxtsc = "rbxts-rs/rbxts-rs@0.1.7"` to the `rokit.toml` (the project's, or with `--global` the user's):
 the key names the command, `rbxtsc build`. Name an exact version; moving to another is editing that line (or `rokit
 add` again) and `rokit install`. It is the plain `rbxtsc`, without plugins.
 
 **Windows x64: download a release.** Each [release](https://github.com/rbxts-rs/rbxts-rs/releases) has
 `rbxts-rs-<version>-windows-x64.zip` (`rbxtsc.exe`, the license files and this README) and its SHA-256 in the
-release notes. Unzip it into `<tools>/rbxtsc-<version>/bin/`, for example for 0.1.6:
+release notes. Unzip it into `<tools>/rbxtsc-<version>/bin/`, for example for 0.1.7:
 
 ```powershell
-$v = "0.1.6"; $zip = "rbxts-rs-$v-windows-x64.zip"
+$v = "0.1.7"; $zip = "rbxts-rs-$v-windows-x64.zip"
 Invoke-WebRequest "https://github.com/rbxts-rs/rbxts-rs/releases/download/v$v/$zip" -OutFile $zip
 (Get-FileHash $zip -Algorithm SHA256).Hash   # compare with the release notes
 Expand-Archive $zip -DestinationPath "<tools>/rbxtsc-$v/bin"
 ```
 
-**Any platform: build a release tag with Cargo.**
+**Any platform: build a release tag with Cargo.** Linux and macOS have no prebuilt binary: build one this way, or let a
+project's `compiler/` build it (`templates/compiler/README.md`, "Building with Rust"). Besides rustup, a build needs a
+C and C++ compiler and, on Linux and macOS, CMake (`cmake` on the PATH); that section lists them per platform.
 
 ```sh
 # once: the Rust version rbxts-rs pins (rust-toolchain.toml)
 rustup toolchain install 1.100.0 --profile minimal
 # plain rbxtsc (no plugins), from this repository
-cargo +1.100.0 install --locked --git https://github.com/rbxts-rs/rbxts-rs --tag v0.1.6 rbxts_cli --root <tools>/rbxtsc-0.1.6
+cargo +1.100.0 install --locked --git https://github.com/rbxts-rs/rbxts-rs --tag v0.1.7 rbxts_cli --root <tools>/rbxtsc-0.1.7
 # a plugin build, for example Flamework's rbxtsc-fw from flamework-rs, one folder per version
 cargo +1.100.0 install --locked --git https://github.com/rbxts-rs/flamework-rs --tag v<version> rbxtsc_fw --root <tools>/fw-<version>
 ```
 
-That gives `<tools>/rbxtsc-0.1.6/bin/rbxtsc` and `<tools>/fw-<version>/bin/rbxtsc-fw` (`.exe` on Windows); `--rev
+That gives `<tools>/rbxtsc-0.1.7/bin/rbxtsc` and `<tools>/fw-<version>/bin/rbxtsc-fw` (`.exe` on Windows); `--rev
 <commit>` instead of `--tag` builds an unreleased commit.
 `+1.100.0` is the `channel` of the `rust-toolchain.toml` at the rev you install: `cargo install --git` builds with
 the toolchain of the folder it runs in, not the package's, so with an older default toolchain it fails with
@@ -173,7 +185,7 @@ afterwards.
   `--version` prints the roblox-ts version, as stock does.
 
 ```text
-rbxts-rs-version: 0.1.6
+rbxts-rs-version: 0.1.7
 rbxts-rs-commit: <the rbxts-rs commit it was built from, or unknown>
 rbxts-rs-dirty: <true when the tracked files it was built from had uncommitted changes, false, or unknown>
 tsrs-commit: <the tsrs fork commit>
@@ -249,7 +261,7 @@ them). The lock check then compares rbxts-rs's crates too: git packages on both 
 ## The tsrs fork
 
 rbxts-rs builds on a fork of tsrs whose commits only make tsrs functions public (visibility flips, no behaviour
-changes), <https://github.com/rbxts-rs/tsrs> (branch `rbxts-fork-7.1.0-beta.tsrs6`), pinned by rev in the workspace `Cargo.toml`.
+changes), <https://github.com/rbxts-rs/tsrs> (branch `rbxts-fork-7.1.0-beta.tsrs9`), pinned by rev in the workspace `Cargo.toml`.
 `docs/tsrs.md` covers the fork (its branch, its flips, how to move it to a new tsrs version) and what following
 TypeScript 7.1 means for projects.
 
