@@ -14,6 +14,29 @@ release step 6): clean builds (medians of 5 interleaved rounds; peak memory from
 and watch rebuilds (3 edits each of a leaf, a file no other imports, and of the most-imported file, the hub; time from
 the file write to the "Found 0 errors" line, debounce included). Default options (4 checkers).
 
+### v0.1.8 (rbxtsc 0.1.8, tsrs 7.1.0) and v0.1.7 (tsrs 7.1.0-beta.tsrs9), 2026-12-27
+
+Both release zips' binaries, interleaved in one run against stock; the projects and stock pipelines of v0.1.1 below.
+Output identical to each other on both projects. No Studio and no other build was running, but a browser was in use
+(about 30% CPU before the run), so stock too is slower than in v0.1.6's quiet run below (19.2 s against 16.1 s): compare
+the rows here with each other. 0.1.8 and 0.1.7 are the same within the noise; 0.1.8's peak working set is 10 MiB lower
+on the real project and its peak commit 18 MiB higher. (The 6% less CPU time in docs/tsrs.md is the `measure` profile's,
+without LTO; the release binaries show 1%.)
+
+| project | build | wall | CPU | peak WS | peak commit | out files |
+| --- | --- | --- | --- | --- | --- | --- |
+| the real project (656 files) | stock, no plugin | 19.2 s (19.0-21.7) | 28.7 s | 624 MiB | 616 MiB | 667 |
+| the real project (656 files) | rbxtsc 0.1.7, no plugin | 1.18 s (1.07-1.39) | 3.03 s | 251 MiB | 489 MiB | 667 |
+| the real project (656 files) | rbxtsc 0.1.8, no plugin | 1.14 s (1.10-1.55) | 3.00 s | 241 MiB | 507 MiB | 667 |
+| rbxts-rs template (3 files) | rbxtsc 0.1.7 | 77 ms (73-93) | 78 ms | 38 MiB | 120 MiB | 3 |
+| rbxts-rs template (3 files) | rbxtsc 0.1.8 | 73 ms (67-89) | 93 ms | 38 MiB | 123 MiB | 3 |
+
+| project | build | initial | leaf edit, median (range) | hub edit, median (range) |
+| --- | --- | --- | --- | --- |
+| the real project (hub: 87 importers) | stock, no plugin | 23.1 s | 2.50 s (2.39-3.18) | 11.5 s (9.62-12.7) |
+| the real project | rbxtsc 0.1.7, no plugin | 1.85 s | 255 ms (196-341) | 543 ms (525-547) |
+| the real project | rbxtsc 0.1.8, no plugin | 1.35 s | 278 ms (219-300) | 511 ms (487-527) |
+
 ### flamework-rs v0.1.4 (rbxtsc-fw 0.1.4, on rbxts-rs v0.1.6), 2026-12-01
 
 The flamework-rs release zip's binary against stock with Flamework, the pipeline of v0.1.1 below; only the real
