@@ -552,25 +552,27 @@ impl<'a> Cx<'a> {
 
     /// `checker.getPropertiesOfType(t)` in TypeScript 7.1's order (tsrs's `get_properties_of_type`). Plugins lay wire
     /// formats out in this order (Flamework's guards and serializer), so it is deterministic:
-    /// - an object type (class, interface, type literal, mapped type, instantiation) lists its members as
-    ///   TypeScript 7's `getNamedMembers` sorts them: a class's or interface's own members first, then the rest;
-    ///   each group by declaration (its first declaration's file in program order, then its position), and the
-    ///   members without a declaration after those with one, by name (code unit order). So `Record<"b" | "a", V>` is
-    ///   `a, b`, `Pick<T, K>` and `Partial<T>` follow `T`'s declarations, and `C extends B extends A` lists `A`'s
-    ///   members before `B`'s;
-    /// - a union lists its constituents' properties in TypeScript 7's union order (`compareTypes`: by type kind,
-    ///   then name, declaration and type arguments), up to the first constituent without an index signature; an
-    ///   intersection, each part's in turn, as written.
+    /// - a class or interface, instantiated or not, lists its own members first, as declared (a late-bound one, such as
+    ///   a unique symbol key, after the others), then each base's, in the order of the `extends` clause, as that base lists them. So
+    ///   `C extends B extends A` lists `C`'s members, then `B`'s, then `A`'s;
+    /// - another object type (type literal, mapped type, a class's static side) lists its members as TypeScript 7's
+    ///   `getNamedMembers` sorts them: by declaration (its first declaration's file in program order, then its
+    ///   position), and the members without a declaration after those with one, by name (code unit order). So
+    ///   `Record<"b" | "a", V>` is `a, b`, and `Pick<T, K>` and `Partial<T>` follow `T`'s declarations, not `T`'s
+    ///   own order;
+    /// - a union lists its properties (those every constituent has) in the order of its constituent with the fewest,
+    ///   among those without an index signature (the first in TypeScript 7's union order, `compareTypes`, when
+    ///   several have as few); with an index signature in
+    ///   every constituent, each one's in turn. An intersection lists each part's in turn, as written.
     ///
     /// None of it depends on type ids, the checker count, the checker that answers, or whether the build is clean, a
     /// watch rebuild or an incremental one (`rbxts_transform/tests/property_order.rs`). It does depend on the
-    /// program's file order where a type takes members declared in two files (bases from two files, a global
-    /// interface declared twice): an edit that moves a file in the program (a new import in an earlier file, a
-    /// rename) can move them. And TypeScript 7's test for an own member (`isDeclarationContainedBy`) compares
-    /// offsets without files: an inherited member declared in another file at offsets inside the class's or
-    /// interface's declaration counts as its own, so an edit that moves those offsets can move the member between
-    /// the two groups. TypeScript 7.1 lists the same (`tsc` 7.1.0-beta's `getPropertiesOfType`, checked on
-    /// `rbxts_transform/tests/plugin_fixtures/props`).
+    /// program's file order where a type takes members declared in two files (a global interface declared twice, a
+    /// mapped type over bases from two files): an edit that moves a file in the program (a new import in an earlier
+    /// file, a rename) can move them. TypeScript 7.1 lists the same (typescript 7.1.2's `getPropertiesOfType`,
+    /// checked on `rbxts_transform/tests/plugin_fixtures/props`). 7.1.0-beta, which rbxts-rs followed to 0.1.7, sorted
+    /// a class's or interface's members by position, and listed a union's properties up to the first constituent
+    /// without an index signature.
     pub fn properties_of_type(&mut self, t: P<Type>) -> Vec<P<Symbol>> {
         self.backend.checker().get_properties_of_type_exported(t).to_vec()
     }

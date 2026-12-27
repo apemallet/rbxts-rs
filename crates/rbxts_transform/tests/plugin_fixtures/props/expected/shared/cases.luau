@@ -1,8 +1,8 @@
 -- Compiled with roblox-ts v3.0.0
 -- Every type the probes list, one alias each.
--- bases in two files: own members, then the inherited ones by (file, position). `First`'s members sit, in their own
--- file, at offsets inside this declaration, which TypeScript 7 takes for own members (`isDeclarationContainedBy`
--- compares no files): `f2, f1, own, s2, s1`
+-- bases in two files: own members, then each base's in the order of `extends`, whatever the files' order:
+-- `own, s2, s1, f2, f1`. (TypeScript 7.1.0-beta sorted by position without comparing files, and took `First`'s
+-- members, at offsets inside this declaration, for own ones: `f2, f1, own, s2, s1`.)
 local _object = table.clone(objA)
 setmetatable(_object, nil)
 for _k, _v in objB do

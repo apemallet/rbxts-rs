@@ -2,11 +2,11 @@
 -- file 7 of 8: the same probes in another order (from `indexFirst`), so each checker
 -- meets the types in another order
 local lists = {
-	indexFirst = "a,b",
+	indexFirst = "b,a",
 	symbols = "@s1,@s0,plain",
 	returned = "o2,o1",
-	chain = "c,x,y,w",
-	both = "f2,f1,own,s2,s1",
+	chain = "c,y,w,x",
+	both = "own,s2,s1,f2,f1",
 	literalUnion = "b,a",
 	interfaceUnion = "u2,u1",
 	interfaceUnionReversed = "u2,u1",

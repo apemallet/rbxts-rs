@@ -12,7 +12,7 @@
 //!
 //! - Clean builds with 1, 4 and 12 checkers under the default assignment, and with 2, 4 and 12 under tsrs's
 //!   `random:<seed>` one (a random checker per file, a random visit order per checker), must write the same bytes;
-//!   the one-checker build must equal `expected/`: TypeScript 7.1's order, which `tsc` 7.1.0-beta's own
+//!   the one-checker build must equal `expected/`: TypeScript 7.1's order, which typescript 7.1.2's own
 //!   `getPropertiesOfType` gives for every probe (unique symbol keys as `@name`, without the symbol id).
 //! - `props.script.json` (in `tests/plugin_fixtures`) then runs as watch rebuilds and as incremental builds with 1, 4
 //!   and 12 checkers (the W1 harness: after every step the output must equal a clean build's): a new first file that

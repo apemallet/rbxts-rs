@@ -2,9 +2,9 @@
 import type { Big, Box, First, Key, PC, UA, mkOne, mkTwo, s0, s1 } from "./decls";
 import type { Mid, Second, UB } from "./zz_late";
 
-// bases in two files: own members, then the inherited ones by (file, position). `First`'s members sit, in their own
-// file, at offsets inside this declaration, which TypeScript 7 takes for own members (`isDeclarationContainedBy`
-// compares no files): `f2, f1, own, s2, s1`
+// bases in two files: own members, then each base's in the order of `extends`, whatever the files' order:
+// `own, s2, s1, f2, f1`. (TypeScript 7.1.0-beta sorted by position without comparing files, and took `First`'s
+// members, at offsets inside this declaration, for own ones: `f2, f1, own, s2, s1`.)
 export interface Both extends Second, First {
 	own: number;
 }

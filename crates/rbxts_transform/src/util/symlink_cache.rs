@@ -244,7 +244,7 @@ impl<'p> Walk<'p> {
         };
         // `getAutomaticTypeDirectiveNames`: the `types` option as written, its `"*"` (TypeScript 7's way to TypeScript
         // 5's rule without `types`) standing for the type roots' packages
-        let mut names: Vec<(&str, P<_>)> = resolutions.iter().map(|(key, resolved)| (key.name, *resolved)).collect();
+        let mut names: Vec<(&str, P<_>)> = resolutions.iter().map(|(key, resolved)| (key.name(), *resolved)).collect();
         let order = automatic_type_directive_order(program);
         names.sort_by_key(|(name, _)| order.iter().position(|t| t == name));
         for (_, resolved) in names {
