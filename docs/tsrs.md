@@ -77,8 +77,8 @@ layer changes (`ts7-accepted` in the parity report); none of the dropped layers 
 lists none.
 
 ## The fork
-- **Where:** the public fork <https://github.com/rbxts-rs/tsrs>, branch `rbxts-fork-7.1.0-beta.tsrs9`,
-  head `804f6f6f8011a39796500281a5d368b97497a880`.
+- **Where:** the public fork <https://github.com/rbxts-rs/tsrs>, branch `rbxts-fork-7.1.0`,
+  head `d86b8d160173d2e46edac6aa1edda8689b344bc9`.
   - `Cargo.toml` takes the fork's crates as a git dependency pinned by rev
     (`git = "https://github.com/rbxts-rs/tsrs"`, `rev = …`). That way rbxts-rs and a workspace that depends on it
     (flamework-rs, which holds `flamework_rs` and `rbxtsc-fw` since they moved out of this repository) build the same
@@ -101,25 +101,30 @@ lists none.
     ```
 
     The override rewrites `Cargo.lock` locally, so `--locked` fails while it is on.
-  - The pinned rev must stay reachable: never force-push or delete `rbxts-fork-7.1.0-beta.tsrs9`, or an older `rbxts-fork-*`
+  - The pinned rev must stay reachable: never force-push or delete `rbxts-fork-7.1.0`, or an older `rbxts-fork-*`
     branch an older release pins, once a commit pins it. A new tsrs version gets a new branch.
   - **Moving a fork to a newer tsrs** (yours, if you fork the fork): rebase the flips onto the new release as a new
     branch (`rbxts-fork-<version>`, "Updating tsrs" below), push that branch to your fork, then point every tsrs
     entry in `Cargo.toml` at your fork's URL and the new head as `rev`, and regenerate `Cargo.lock`. A workspace that
     depends on rbxts-rs bumps its tsrs URL and `rev` to the same values in the same change.
 
-  The previous published branches stay: `rbxts-fork-7.1.0-beta.tsrs6` (head `2a701f71`), which rbxts-rs v0.1.6 pins,
+  The previous published branches stay: `rbxts-fork-7.1.0-beta.tsrs9` (head `804f6f6f`), which rbxts-rs v0.1.7 pins,
+  `rbxts-fork-7.1.0-beta.tsrs6` (head `2a701f71`), which v0.1.6 pins,
   `rbxts-fork-7.1.0-beta.tsrs4` (head `6bc9775a`), which v0.1.5 pins,
   `rbxts-fork-7.1.0-beta.tsrs3` (head `b0a9e02e`), which v0.1.4 pins,
   `rbxts-fork-0.23.0` (tsrs v0.23.0, head `c136955d`), which v0.1.3 pins, and `rbxts-fork-0.20.1` (tsrs v0.20.1, head
   `7da04ddd`), which v0.1.0 to v0.1.2 pin. The branches before them, `rbxts-fork-0.20` (tsrs v0.20.0, head `77c97efa`)
   and `rbxts-fork` (tsrs v0.18.0), predate the public fork and are not published. Rolling back means pinning an older
   published rev (and reverting the adaptations since).
-- **What:** tsrs **v7.1.0-beta.tsrs9** (`98247204`, TypeScript 7.1 beta; tsrs numbers its releases after TypeScript
+- **What:** tsrs **v7.1.0** (`a65767fa`, TypeScript 7.1.2; tsrs numbers its releases after TypeScript
   since 7.1.0-beta.tsrs1) plus commits that change only visibility, private or `pub(crate)` → `pub`. That is 45 lines
-  in 12 files: `rbxts-fork-7.1.0-beta.tsrs6`'s nine commits, cherry-picked onto the tag without a conflict and with
-  the same changes, as at each tsrs release since 0.23.0 (the table gives the tsrs9 commit, then the tsrs6, tsrs4,
-  tsrs3, 0.23.0 and 0.20.1 ones and older ones in brackets). On
+  in 11 files: `rbxts-fork-7.1.0-beta.tsrs9`'s nine commits, cherry-picked onto the tag (the table gives the 7.1.0
+  commit, then the tsrs9, tsrs6, tsrs4, tsrs3, 0.23.0 and 0.20.1 ones and older ones in brackets). Three met lines
+  upstream had changed: the flip of `Checker::get_type_of_assignment_pattern` is gone, as upstream has the public
+  `get_type_of_assignment_pattern_exported`; `SymbolArenaLinkStore` became a store generic over its key, whose
+  `try_get` has the flip; and `PoolState::owner_of`, which upstream removed, became flips of
+  `PoolState::file_indices` and `owner_at`, from which `rbxts_project::checker_index_of_file` looks the owner up. The releases from 0.23.0 to tsrs9 took the commits
+  without a conflict and with the same changes. On
   `rbxts-fork-0.23.0` they were `rbxts-fork-0.20.1`'s commits, cherry-picked onto v0.23.0 without a conflict,
   except 24faf2f0 (`Program::get_semantic_diagnostics_with_checker`), dropped because v0.23.0 makes it public itself;
   v0.23.0 also makes `diagnostic_file` and `FileLike::file_name` public, so 17d1bb14 now flips only
@@ -132,29 +137,29 @@ lists none.
 
 | Commit | Item | File | Used for |
 |---|---|---|---|
-| 4bc7a2e5 (e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::create_array_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
-| 4bc7a2e5 (e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_string_literal_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
-| 4bc7a2e5 (e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_number_literal_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
-| 4bc7a2e5 (e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_type_of_assignment_pattern` | `tsrs_checker/src/services.rs` | destructuring assignments |
+| 4f07296f (4bc7a2e5, e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::create_array_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
+| 4f07296f (4bc7a2e5, e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_string_literal_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
+| 4f07296f (4bc7a2e5, e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_number_literal_type` | `tsrs_checker/src/checker_12.rs` | the transform's type queries |
+| 4f07296f (4bc7a2e5, e4007829, 33a44df1, e75add01, b6e0d280, ae660471, a4117469, 63b22eb) | `Checker::get_type_of_assignment_pattern`, until tsrs9 | `tsrs_checker/src/services.rs` | destructuring assignments, through `get_type_of_assignment_pattern_exported` (public upstream) since 7.1.0 |
 | upstream in 0.23.0 (24faf2f0, e57c3d6e, cf8498b) | `Program::get_semantic_diagnostics_with_checker` | `tsrs_compiler/src/program.rs` | checking that honours `@ts-ignore` and the other comment directives |
-| 1790d81f (1b2d1c49, 21477ae6, 9ea518d7, cb8aabc4, 9a470535, 46b35c99, adadb25) | `Checker::get_contextual_signature` | `tsrs_checker/src/checker_05.rs` | nothing since TypeScript 5's context sensitivity is marked on the tree (below); kept, as the fork is shared |
-| 3381dc64 (01376ae5, 975a6fed, 41ccaa14, 83958a54, 6e2f2997, 31e644fb, 87958da) | `Checker::is_readonly_array_type` | `tsrs_checker/src/checker_11.rs` | Flamework's macro types (`flamework_rs`) |
-| 3381dc64 (01376ae5, 975a6fed, 41ccaa14, 83958a54, 6e2f2997, 31e644fb, 87958da) | `Checker::get_literal_type_from_property` | `tsrs_checker/src/checker_13.rs` | Flamework's macros (`flamework_rs`) |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `CallState`'s 11 fields; `Checker::{call_resolution_stack, subtype_relation, assignable_relation}` | `tsrs_checker/src/checker.rs` | nothing since rbxts-rs follows TypeScript 7.1 (was TS5's TS2769 text, `overload_errors.rs`) |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::{regular_true_type, regular_false_type}` | `tsrs_checker/src/checker.rs` | the transform's type queries (`isBooleanLiteralType`, a generator's `done: true`), Flamework's guards |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::mapped_symbol_links`, `LinkStore::try_get`, `MappedSymbolLinks::synthetic_origin`, `MappedType::{declaration, modifiers_type}` | `tsrs_checker/src/checker.rs`, `links.rs`, `types.rs` | Flamework's serializer order (flamework-rs `serializer/order.rs`); rbxts-rs's TypeScript 5 property order used them too, until it was dropped |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `ConditionalType::root`, `ConditionalRoot::{node, check_type}` | `tsrs_checker/src/types.rs` | roblox-ts's `isMethod` (`util/is_method.rs`) |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `TupleType::{min_length, combined_flags}`, `CountCell::get` | `tsrs_checker/src/types.rs` | for-of over tuples, Flamework's tuple guards and macros |
-| c5024433 (36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::get_emit_resolver` | `tsrs_checker/src/checker_15.rs` | the transform state's emit resolver |
-| 4f67b482 (b0d90d17, 93ca64cc, b54b27af, 17d1bb14, c341f2b1, 92248ec5) | `diagnostic_pos`, `diagnostic_len` (and on 0.20.1 `diagnostic_file`, `FileLike::file_name`, public in 0.23.0) | `tsrs_compiler/src/diagnosticwriter.rs` | nothing since rbxtsc prints TypeScript 7.1's layout (was rbxtsc's TypeScript 5 pretty printer) |
-| b644d3c9 (3b694fe0, bbaf8c61, 11977e0d, f1d7be2d, de12dfb9, 77c97efa) | `Checker::value_symbol_links`, `SymbolArenaLinkStore::try_get`, `MappedSymbolLinks::key_type` | `tsrs_checker/src/checker.rs`, `links.rs`, `types.rs` | Flamework's serializer (flamework-rs): a mapped property's mapped type (`ValueSymbolLinks::containing_type`, TS5's `links.mappedType`) and key type (`links.keyType`), read only |
-| 412857cd (1d5a6429, 210f0574, ba0e4c2a, f2c98d5a, 18638a0c) | `CheckerPoolImpl::checker_count` (the field), `PoolState::owner_of` | `tsrs_compiler/src/checkerpool.rs` | `Program::{checker_count, checker_index_of_file}`, removed: the transform groups and the failure explanation run each file on the checker that checked it (`rbxts_project::{checker_count, checker_index_of_file}`) |
-| 38b606a4 (3c1e3c01, 14229c1d, b530299e, 8a379263, 317d9524) | `Checker::error_type` (the field) | `tsrs_checker/src/checker.rs` | `get_error_type`, removed: TypeScript's `errorType` fallback of `getTypeOfSymbolAtLocation` and `getTypeOfAssignmentPattern` |
-| 804f6f6f (2a701f71, 6bc9775a, b0a9e02e, c136955d, 7da04ddd) | `utilities::is_declaration_readonly` (public in 0.20.0, `pub(crate)` in 0.20.1) | `tsrs_checker/src/utilities.rs` | Flamework's macro types (`flamework_rs`): a property's readonly flag |
-| 804f6f6f (2a701f71, 6bc9775a, b0a9e02e, c136955d, 7da04ddd) | `TupleElementInfo::flags` (the field; `tuple_element_flags()`, its getter, removed) | `tsrs_checker/src/types.rs` | Flamework's guards and serializer (`flamework_rs`): a tuple element's rest and optional flags |
+| d4d25960 (1790d81f, 1b2d1c49, 21477ae6, 9ea518d7, cb8aabc4, 9a470535, 46b35c99, adadb25) | `Checker::get_contextual_signature` | `tsrs_checker/src/checker_05.rs` | nothing since TypeScript 5's context sensitivity is marked on the tree (below); kept, as the fork is shared |
+| 1ea12399 (3381dc64, 01376ae5, 975a6fed, 41ccaa14, 83958a54, 6e2f2997, 31e644fb, 87958da) | `Checker::is_readonly_array_type` | `tsrs_checker/src/checker_11.rs` | Flamework's macro types (`flamework_rs`) |
+| 1ea12399 (3381dc64, 01376ae5, 975a6fed, 41ccaa14, 83958a54, 6e2f2997, 31e644fb, 87958da) | `Checker::get_literal_type_from_property` | `tsrs_checker/src/checker_13.rs` | Flamework's macros (`flamework_rs`) |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `CallState`'s 11 fields; `Checker::{call_resolution_stack, subtype_relation, assignable_relation}` | `tsrs_checker/src/checker.rs` | nothing since rbxts-rs follows TypeScript 7.1 (was TS5's TS2769 text, `overload_errors.rs`) |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::{regular_true_type, regular_false_type}` | `tsrs_checker/src/checker.rs` | the transform's type queries (`isBooleanLiteralType`, a generator's `done: true`), Flamework's guards |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::mapped_symbol_links`, `LinkStore::try_get`, `MappedSymbolLinks::synthetic_origin`, `MappedType::{declaration, modifiers_type}` | `tsrs_checker/src/checker.rs`, `links.rs`, `types.rs` | Flamework's serializer order (flamework-rs `serializer/order.rs`); rbxts-rs's TypeScript 5 property order used them too, until it was dropped |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `ConditionalType::root`, `ConditionalRoot::{node, check_type}` | `tsrs_checker/src/types.rs` | roblox-ts's `isMethod` (`util/is_method.rs`) |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `TupleType::{min_length, combined_flags}`, `CountCell::get` | `tsrs_checker/src/types.rs` | for-of over tuples, Flamework's tuple guards and macros |
+| 801bd346 (c5024433, 36ab407a, 1afe8b67, 4da7e1d8, 04167a7c, 3f13aed7, 107aad07) | `Checker::get_emit_resolver` | `tsrs_checker/src/checker_15.rs` | the transform state's emit resolver |
+| a78e4eb9 (4f67b482, b0d90d17, 93ca64cc, b54b27af, 17d1bb14, c341f2b1, 92248ec5) | `diagnostic_pos`, `diagnostic_len` (and on 0.20.1 `diagnostic_file`, `FileLike::file_name`, public in 0.23.0) | `tsrs_compiler/src/diagnosticwriter.rs` | nothing since rbxtsc prints TypeScript 7.1's layout (was rbxtsc's TypeScript 5 pretty printer) |
+| 812b38d2 (b644d3c9, 3b694fe0, bbaf8c61, 11977e0d, f1d7be2d, de12dfb9, 77c97efa) | `Checker::value_symbol_links`, `SymbolArenaLinkStore::try_get`, `MappedSymbolLinks::key_type` | `tsrs_checker/src/checker.rs`, `links.rs`, `types.rs` | Flamework's serializer (flamework-rs): a mapped property's mapped type (`ValueSymbolLinks::containing_type`, TS5's `links.mappedType`) and key type (`links.keyType`), read only |
+| fbb610f5 (412857cd, 1d5a6429, 210f0574, ba0e4c2a, f2c98d5a, 18638a0c) | `CheckerPoolImpl::checker_count` (the field), `PoolState::{file_indices, owner_at}` (`owner_of` until tsrs9) | `tsrs_compiler/src/checkerpool.rs` | `Program::{checker_count, checker_index_of_file}`, removed: the transform groups and the failure explanation run each file on the checker that checked it (`rbxts_project::{checker_count, checker_index_of_file}`) |
+| 19da1f3a (38b606a4, 3c1e3c01, 14229c1d, b530299e, 8a379263, 317d9524) | `Checker::error_type` (the field) | `tsrs_checker/src/checker.rs` | `get_error_type`, removed: TypeScript's `errorType` fallback of `getTypeOfSymbolAtLocation` and `getTypeOfAssignmentPattern` |
+| d86b8d16 (804f6f6f, 2a701f71, 6bc9775a, b0a9e02e, c136955d, 7da04ddd) | `utilities::is_declaration_readonly` (public in 0.20.0, `pub(crate)` in 0.20.1) | `tsrs_checker/src/utilities.rs` | Flamework's macro types (`flamework_rs`): a property's readonly flag |
+| d86b8d16 (804f6f6f, 2a701f71, 6bc9775a, b0a9e02e, c136955d, 7da04ddd) | `TupleElementInfo::flags` (the field; `tuple_element_flags()`, its getter, removed) | `tsrs_checker/src/types.rs` | Flamework's guards and serializer (`flamework_rs`): a tuple element's rest and optional flags |
 
-  The flips marked "nothing since" are unused. The `CallState` and checker-field ones share a commit (c5024433;
-  36ab407a on tsrs6, 1afe8b67 on tsrs4, 4da7e1d8 on tsrs3, 04167a7c on 0.23.0, 3f13aed7 on 0.20.1) with used flips, so
+  The flips marked "nothing since" are unused. The `CallState` and checker-field ones share a commit (801bd346;
+  c5024433 on tsrs9, 36ab407a on tsrs6, 1afe8b67 on tsrs4, 4da7e1d8 on tsrs3, 04167a7c on 0.23.0, 3f13aed7 on 0.20.1) with used flips, so
   they stay until a later rebase drops them from it.
 
   The rest of what #813 removed has a public replacement or is small enough to copy: `get_type_only_alias_declaration`
@@ -190,7 +195,9 @@ lists none.
 ## Updating tsrs
 Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so a release can change its API.
 
-1. **Rebase the flips.** Fetch the new release in the tsrs clone. Make a new branch from the release tag, in a
+1. **Rebase the flips.** Take the release GitHub marks as latest (`gh release list -R oxc-project/tsrs`), not the last
+   line of a sorted tag list: `sort -V` puts `v7.1.0` before its own betas and release candidates. Fetch it in the
+   tsrs clone. Make a new branch from the release tag, in a
    worktree of its own, and cherry-pick the fork's commits (`git log <old tag>..<old branch>`, without a commit and
    its revert). A conflict is a line upstream changed: keep upstream's line and only flip its visibility. If upstream
    has made an item public already, drop that flip.
@@ -207,8 +214,8 @@ Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so 
    <tsrs's>` for each registry package both lock files have at different versions. Packages only rbxts-rs uses keep
    their versions.
    Then compare the registry entries with the old lock, dependency lists included: moving the tsrs rev with `cargo
-   update -p tsrs_core` has also moved `errno`, `rustix` and `winapi-util` from `windows-sys` 0.52.0 to 0.60.2 (tsrs4,
-   tsrs6, tsrs9), a change nothing asked for. Put such lines back and check the lock with `cargo metadata --locked`.
+   update -p tsrs_core` has also moved `errno`, `rustix` and `winapi-util` from `windows-sys` 0.52.0 to a newer one
+   (0.60.2 at tsrs4, tsrs6 and tsrs9, 0.61.2 at 7.1.0-rc.5), a change nothing asked for. Put such lines back and check the lock with `cargo metadata --locked`.
 3. **Fix API breaks.** Build the workspace and fix every compile error: renamed or reshaped checker methods, AST
    accessors, flags and symbol lookups. This is mechanical, and the compiler finds all of it. An item upstream made
    private again is reached through a public equivalent where one exists (an `*_exported` wrapper, a getter); only
@@ -434,6 +441,64 @@ real project's and the template's output trees, and the roblox-ts tests project'
 `measure` profile on each, on a loaded machine): CPU time 4.14 s against 4.20 s on tsrs6, peak memory 252 MiB against
 254 MiB.
 
+### What changed with tsrs 7.1.0
+The move from tsrs9 to v7.1.0 (through rc.1 to rc.5; fork branch `rbxts-fork-7.1.0`) takes tsrs from TypeScript
+7.1.0-beta to 7.1.2. Without plugins, the Luau of every project checked is the same (one exotic exception, unpaired
+surrogates, below), but the property order plugins get changed. tsrs's `rust-version` is still 1.100, so rbxts-rs stays on 1.100.0.
+
+**Property order for plugins changed**, as TypeScript's own did between the beta and 7.1.2:
+- A class or interface that extends another lists its own members, then each base's in the order of its `extends`
+  clause. The beta sorted the inherited members by position in their files. With `PA { x, y }`,
+  `PB extends PA { y, w }` and `PC extends PB { c }`, `PC` was `c, x, y, w` and is `c, y, w, x`. (Upstream
+  8d9b6da99e brought the member layouts, still sorted; f0accfdfe0, "Use SymbolTables instead of maps for member
+  layouts", this order.) Moving a declaration within or between files no longer reorders inherited members.
+- A union lists its properties (those every constituent has) in the order of its constituent with the fewest and no
+  index signature; the beta walked the constituents up to the first one without an index signature (upstream
+  68672025cc).
+- The static side of a class (`typeof C`) is sorted by declaration as a whole; the beta listed the class's own
+  statics first.
+
+Type literals, mapped types and intersections keep their order. A plugin that lays data out in this order gets another
+layout for such types: Flamework's guards and serializer do, so both sides of a remote must come from the same
+compiler version, and a stored buffer of such a type does not carry over. The expected files of
+`rbxts_transform/tests/plugin_fixtures/props` are the official typescript 7.1.2's `getPropertiesOfType`, and
+rbxts-rs lists the same at every checker count and assignment and in watch and incremental builds.
+
+API changes rbxts-rs adapted to:
+- `new_program` and `Program::for_each_checker_group` take a `Context`, and `new_program` and `Program::emit` return
+  nothing when it is cancelled. rbxts-rs never cancels one.
+- `ModeAwareCacheKey::name` is a method; `get_type_of_assignment_pattern` is reached through its public
+  `_exported` wrapper; `PoolState::owner_of` is gone ("The fork", above).
+- `mimalloc-safe` 0.2 (0.2.1 in the lock; the skeleton's exact pin follows), and tsrs's newer `indexmap`, `memchr`,
+  `rustc-hash`, `serde` and `serde_json`.
+
+New in tsrs and not used, as only tsrs's own CLI turns them on: checkers sharing finished declaration types (#1341,
+#1365; `TSRS_SHARED_RESULTS`) and freeing checked leaf files (#1384, #1385; `ProgramOptions::leaf_files`), which
+would take away trees the transform reads.
+
+New in the fast preset, which rbxts-rs turns on ("Checker defaults", above):
+- **A step limit on inference that cannot find anything** (#1347, `TSRS_DEAD_RETURN_INFERENCE`): when a generic call's
+  declared return type names none of the call's own type parameters, tsrs stops inferring from the contextual type
+  after 100,000 steps and reports TS2589 ("Type instantiation is excessively deep and possibly infinite."), where
+  TypeScript 7.1.2 walks on and may accept the call. It takes two copies of a very large generic class compared with
+  each other (two versions of one library in a program); none of the projects checked here meets it. If a build
+  reports a TS2589 that `tsc` does not, set `TSRS_DEAD_RETURN_INFERENCE=0` in its environment.
+- **More checker caches** (#1368: repeated `keyof` and remapped types): no change of result.
+
+**Unpaired surrogates.** tsrs keeps a string value's unpaired surrogates, and the characters U+FDD0 to U+FDEF, in a new
+internal form (#1391), which rbxts-rs writes as it is where it writes a string's value rather than its source text:
+enum members, inlined const enum members and tagged templates. `"a\uD800b"` there was three bytes that are not valid
+UTF-8 either, and is nine others now. A surrogate pair (`"\uD83D\uDE00"`) is the character it encodes, as before, and
+other string literals are written from their source text. Not handled: Luau strings have no use for either.
+
+Checked unchanged on 7.1.0, against v0.1.7: both parity corpora (69 and 3; 590 and 15), the 169 `src/diagnostics`
+files built one at a time, the real project's and the template's output trees, and the roblox-ts tests project's
+`.d.ts` and `.d.ts.map` files. Every test of `cargo test --workspace` passes with the new property order in the
+`props` and `probe` fixtures' expected files (the `rbxts_transform` watch tests each in their own process). What
+"TypeScript 7 behaviour the port depends on" lists is unchanged. Performance (the real project, Flamework off, 11
+interleaved clean builds of the `measure` profile on each, on a machine shared with Roblox Studio): CPU time 2.94 s
+against 3.13 s on tsrs9, peak memory 241 MiB against 251 MiB.
+
 ## TypeScript 5 behaviour rbxts-rs does not reproduce
 Known, accepted differences from stock roblox-ts on TypeScript 5, each inherent to TypeScript 7. A few make a build
 fail where stock's passes, and the entry says how to write it for both; one can change a diagnostic's text. The
@@ -442,17 +507,18 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
 - **Property order for plugins.** Plugins get a type's properties in TypeScript 7.1's order (`Cx::properties_of_type`,
   tsrs's `get_properties_of_type`), not TypeScript 5's. TypeScript 5 listed a class's or interface's inherited
   members in its bases' order, a symbol's late-bound members last, and a union's or a mapped type's over a union of
-  keys (`Record`, `Pick`) by type ids. TypeScript 7 sorts an object type's members by declaration (a class's or
-  interface's own first; the file in program order, then the position; members with no declaration, such as
-  `Record<"b" | "a", V>`'s, last, by name), and orders a union's constituents by content (`compareTypes`). No type id
-  decides it, so it is the same for any checker count and assignment and in clean, watch and incremental builds
-  (`rbxts_transform/tests/property_order.rs`). Members declared in two files (bases from two files, a global
-  interface declared in two) follow the program's file order, which an edit can change (a new import in an earlier
-  file, a rename). TypeScript 7's own-member test (`isDeclarationContainedBy`) compares offsets without files, so an
-  inherited member declared in another file at offsets inside the class's or interface's declaration is listed with
-  its own members, and an edit that moves those offsets can move it. `tsc` 7.1.0-beta's `getPropertiesOfType` lists
-  the same as rbxts-rs on every case of `rbxts_transform/tests/plugin_fixtures/props`. Flamework lays its guards and
-  serializer out in this order: their layouts are TypeScript 7.1's, not TS5 Flamework's.
+  keys (`Record`, `Pick`) by type ids. TypeScript 7.1 lists a class's or interface's own members as declared, then each
+  base's in the order of its `extends` clause; sorts any other object type's members by declaration (the file in
+  program order, then the position; members with no declaration, such as `Record<"b" | "a", V>`'s, last, by name);
+  and lists a union's properties in the order of its constituent with the fewest and no index signature (the first by
+  content, `compareTypes`, when several have as few). No type id decides it, so it is the same for any checker count
+  and assignment and in clean, watch and incremental builds (`rbxts_transform/tests/property_order.rs`). Members
+  declared in two files (a global interface declared in two, a mapped type over bases from two files) follow the
+  program's file order, which an edit can change (a new import in an earlier file, a rename). typescript 7.1.2's
+  `getPropertiesOfType` lists the same as rbxts-rs on every case of `rbxts_transform/tests/plugin_fixtures/props`.
+  Up to tsrs 7.1.0-beta.tsrs9 the order was 7.1.0-beta's, which differs for inherited members and some unions ("What
+  changed with tsrs 7.1.0"). Flamework lays its guards and serializer out in this order: their layouts are
+  TypeScript 7.1's, not TS5 Flamework's.
 
 - **Projects on a network path.** Stock roblox-ts builds a project in a UNC folder (`\\server\share\…`). tsrs 0.20
   refuses network paths (UNC and `\\?\` / `\\.\` device roots) before any file access, as TypeScript 7.1 does

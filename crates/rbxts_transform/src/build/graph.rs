@@ -151,9 +151,9 @@ pub fn program_facts(
                 let reference = if resolved.is_resolved() {
                     key(resolved.resolved_file_name)
                 } else {
-                    format!("?{}", cache_key.name)
+                    format!("?{}", cache_key.name())
                 };
-                if augmentation_names.contains(cache_key.name) && resolved.is_resolved() {
+                if augmentation_names.contains(cache_key.name()) && resolved.is_resolved() {
                     augments.push(reference.clone());
                 }
                 references.push(reference);
@@ -166,7 +166,7 @@ pub fn program_facts(
         if let Some(directives) = type_references.get(file.path()) {
             for (cache_key, resolved) in directives {
                 references.push(if resolved.resolved_file_name.is_empty() {
-                    format!("?type:{}", cache_key.name)
+                    format!("?type:{}", cache_key.name())
                 } else {
                     key(resolved.resolved_file_name)
                 });

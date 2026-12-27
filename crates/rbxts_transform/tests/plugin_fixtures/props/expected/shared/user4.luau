@@ -2,11 +2,11 @@
 -- file 4 of 8: the same probes in another order (reversed, from `both`), so each checker
 -- meets the types in another order
 local lists = {
-	both = "f2,f1,own,s2,s1",
-	chain = "c,x,y,w",
+	both = "own,s2,s1,f2,f1",
+	chain = "c,y,w,x",
 	returned = "o2,o1",
 	symbols = "@s1,@s0,plain",
-	indexFirst = "a,b",
+	indexFirst = "b,a",
 	merged = "m0,m3,m2,m1",
 	classes = "m,b1,b2",
 	boxUnion = "v,k",

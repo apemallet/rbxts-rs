@@ -224,5 +224,5 @@ pub fn get_assignment_pattern_type(state: &mut TransformState<'_>, pattern: P<No
 
 /// `checker.getTypeOfAssignmentPattern`
 pub fn type_of_assignment_pattern(state: &mut TransformState<'_>, pattern: P<Node>) -> P<Type> {
-    state.checker.get_type_of_assignment_pattern(pattern).unwrap_or(state.checker.error_type)
+    state.checker.get_type_of_assignment_pattern_exported(pattern).unwrap_or(state.checker.error_type)
 }

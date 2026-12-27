@@ -88,10 +88,10 @@ pub fn transform_order(program: &Program) -> Vec<P<SourceFile>> {
         let mut to_files: FxHashSet<&str> = FxHashSet::default();
         if let Some(resolutions) = resolved_modules.get(file.path()) {
             for (cache_key, resolved) in resolutions {
-                if augmentations.contains(cache_key.name) && resolved.is_resolved() && ambient_module(cache_key.name).is_none()
+                if augmentations.contains(cache_key.name()) && resolved.is_resolved() && ambient_module(cache_key.name()).is_none()
                 {
                     augmenters.entry(key(resolved.resolved_file_name)).or_default().push(i);
-                    to_files.insert(cache_key.name);
+                    to_files.insert(cache_key.name());
                 }
             }
         }
@@ -119,7 +119,7 @@ pub fn transform_order(program: &Program) -> Vec<P<SourceFile>> {
             for (cache_key, resolved) in resolutions {
                 // TS5's `getSymbolAtLocation` gives the merged ambient module: its declarations and the module files
                 // augmenting it (they don't count in `getAmbientModules`, whose symbol is the unmerged one)
-                let name = cache_key.name;
+                let name = cache_key.name();
                 let declaring = match ambient_module(name) {
                     Some(declaring) => Some(declaring),
                     None if resolved.is_resolved() => {

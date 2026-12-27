@@ -45,6 +45,8 @@ pub fn emit_declarations(
             write_file: Some(&write),
         },
     );
+    // none only when `ctx` is cancelled, which no build does
+    let diagnostics = result.map(|result| result.diagnostics).unwrap_or_default();
     let mut written = written.into_inner().unwrap();
     written.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -76,7 +78,7 @@ pub fn emit_declarations(
             (path, text)
         })
         .collect();
-    (outputs, result.diagnostics)
+    (outputs, diagnostics)
 }
 
 /// A rewrite as the map sees it: on generated line `line`, mappings at or after UTF-16 column `after` move by `delta`.

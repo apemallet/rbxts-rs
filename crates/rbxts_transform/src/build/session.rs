@@ -496,9 +496,9 @@ impl<'p> BuildSession<'p> {
             .values()
             .flat_map(|cache| cache.iter())
             .filter(|(key, resolved)| {
-                !resolved.is_resolved() && !key.name.starts_with('.') && !key.name.starts_with('/')
+                !resolved.is_resolved() && !key.name().starts_with('.') && !key.name().starts_with('/')
             })
-            .map(|(key, _)| key.name.to_owned())
+            .map(|(key, _)| key.name().to_owned())
             .collect();
         names.sort();
         names.dedup();

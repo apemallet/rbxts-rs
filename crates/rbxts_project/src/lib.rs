@@ -174,9 +174,10 @@ pub fn checker_count(program: &Program) -> usize {
 /// The index (as passed to `for_each_checker_parallel`) of the checker the pool assigned `file` to, i.e. the checker
 /// `for_each_checker_group` runs it on. Creates the checkers on first use. None when the program has no checker pool
 /// of its own or `file` is not one of its files. tsrs 0.20.0's `Program::checker_index_of_file`, which tsrs 0.20.1
-/// (#813) removed (fork flip 18638a0c).
+/// (#813) removed; it reads the pool (fork flip fbb610f5).
 pub fn checker_index_of_file(program: &Program, file: P<SourceFile>) -> Option<usize> {
-    program.compiler_checker_pool()?.state().owner_of(file)
+    let pool = program.compiler_checker_pool()?.state();
+    pool.file_indices.get(&file).map(|&i| pool.owner_at(i))
 }
 
 /// Turns tsrs's fast preset on for this process, unless `TSRS_FAST=0` (for debugging: tsrs's reference checker
@@ -186,8 +187,10 @@ pub fn checker_index_of_file(program: &Program, file: P<SourceFile>) -> Option<u
 /// rbxts-rs: tsrs 0.20's defaults are TypeScript 7's own (Go's file assignment and checker history, eager type
 /// members); its fast preset holds what were tsrs 0.18's defaults, the settings rbxts-rs was validated with, and on
 /// the real project type checks about 20% faster with about 6% less memory. The parts that apply to rbxts-rs: lazy
-/// type members, the canonical checker history and its extra caches, and the locality assignment of files to
-/// checkers (static, a function of the program). The others never apply: the checker count is always given
+/// type members, the canonical checker history and its extra caches, the step limit on inference that cannot add a
+/// candidate (since 7.1.0; it can report a TS2589 TypeScript does not, docs/tsrs.md "What changed with tsrs 7.1.0";
+/// `TSRS_DEAD_RETURN_INFERENCE=0` turns it off), and the locality assignment of files to checkers (static, a
+/// function of the program). The others never apply: the checker count is always given
 /// (`--checkers`), work stealing and file splitting are only in tsrs's own type-check pass (rbxts-rs checks with
 /// `for_each_checker_group`, which keeps every file on its owner), and lazy declaration parsing and leaf freeing are
 /// only switched on by their callers (rbxts-rs: `LoadOptions::lazy_dts`, which no build sets; only the one-shot
@@ -293,7 +296,8 @@ pub fn load_cached(
     let mut program_options = ProgramOptions::new(config, new_host(&cwd, &fs, cache, reads.as_ref()));
     program_options.checker_regions = opts.regions;
     program_options.checker_diagnostic_regions = opts.regions;
-    let program = new_program(program_options);
+    // `new_program` only fails when its context is cancelled, which this one never is
+    let program = new_program(&Context::default(), program_options).expect("the context is never cancelled");
     // bound here in any case: TypeScript 5's context sensitivity is marked on the bound files, before any checker
     program.bind_source_files();
     let files = program.source_files();
@@ -558,7 +562,7 @@ impl Project {
         } else {
             let index: HashMap<P<SourceFile>, usize> = files.iter().enumerate().map(|(i, &f)| (f, i)).collect();
             let results = Mutex::new(Vec::with_capacity(files.len()));
-            let ran = program.for_each_checker_group(files, |checker, _, f| {
+            let ran = program.for_each_checker_group(ctx, files, |checker, _, f| {
                 let diags = program.get_semantic_diagnostics_with_checker(ctx, checker, f);
                 results.lock().unwrap().push((index[&f], diags));
             });
