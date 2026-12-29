@@ -1,9 +1,7 @@
 //! `nodes/statements/transformForOfStatement.ts`: `for (x of iterable)` as a generic `for` loop, bound by the kind of
 //! iterable, and `for (i of $range(a, b))` as a numeric `for` loop.
 
-use rbxts_luau::{
-    AnyIdentifier, AssignmentOperator, BinaryOperator, Expr, Stmt, TemporaryIdentifier, create, globals,
-};
+use rbxts_luau::{AnyIdentifier, AssignmentOperator, BinaryOperator, Expr, Stmt, TemporaryIdentifier, create, globals};
 use tsrs_ast::{Kind, Node};
 use tsrs_checker::{ElementFlags, SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
@@ -22,19 +20,19 @@ use crate::nodes::transform_statement_list::transform_body;
 use crate::nodes::transform_writable::transform_writable_expression;
 use crate::plugins::live::LiveFrame;
 use crate::shared::diagnostics::errors;
-use crate::util::create_spread_loop::add_unsupported_iteration_diagnostic;
 use crate::util::array_binding_pattern_contains_hoists::array_like_expression_contains_spread;
 use crate::util::break_if::break_if;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::create_hoist_declaration::create_hoist_declaration;
+use crate::util::create_spread_loop::add_unsupported_iteration_diagnostic;
 use crate::util::ensure_transform_order::ensure_transform_order;
 use crate::util::get_literal_number_value::get_literal_number_value;
 use crate::util::symbols::validate_identifier;
 use crate::util::traversal::skip_downwards;
 use crate::util::types::{
     get_first_defined_symbol, is_array_type, is_definitely_type, is_generator_type,
-    is_iterable_function_lua_tuple_type, is_iterable_function_type, is_map_type, is_set_type,
-    is_shared_table_type, is_string_type,
+    is_iterable_function_lua_tuple_type, is_iterable_function_type, is_map_type, is_set_type, is_shared_table_type,
+    is_string_type,
 };
 use crate::util::value_to_id_str::value_to_id_str;
 
@@ -119,11 +117,7 @@ fn try_inline_pattern(
             let mut element = skip_downwards(element);
             if element.kind() == Kind::BinaryExpression {
                 let binary = element.as_binary_expression();
-                value_prereqs.push(transform_initializer(
-                    state,
-                    value.clone().into(),
-                    skip_downwards(binary.right()),
-                ));
+                value_prereqs.push(transform_initializer(state, value.clone().into(), skip_downwards(binary.right())));
                 element = skip_downwards(binary.left);
             }
 
@@ -363,8 +357,7 @@ pub fn transform_for_of_statement(state: &mut TransformState<'_>, node: P<Node>)
         LoopKind::IterableFunctionLuaTuple => match try_inline_pattern(state, initializer, &mut initializers) {
             Some(ids) => ids,
             None => {
-                let tuple =
-                    if is_variable_declaration_list(initializer) { get_fixed_tuple(state, t) } else { None };
+                let tuple = if is_variable_declaration_list(initializer) { get_fixed_tuple(state, t) } else { None };
                 let Some(tuple) = tuple else {
                     return transform_tuple_while_loop(state, prereqs, initializer, expression, statements);
                 };

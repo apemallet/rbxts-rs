@@ -40,9 +40,7 @@ use crate::nodes::transform_optional_chain::{ChainItem, transform_chain_item};
 use crate::shared::diagnostics::node_range;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::ensure_transform_order::ensure_transform_order_with;
-use crate::util::evaluation::effects::{
-    effects_commute, get_effects, get_effects_of_statements, join_effects,
-};
+use crate::util::evaluation::effects::{effects_commute, get_effects, get_effects_of_statements, join_effects};
 use crate::util::is_method::{is_method, is_method_from_type};
 use crate::util::traversal::{skip_downwards, skip_upwards};
 use crate::util::types::{get_first_construct_symbol, get_first_defined_symbol};
@@ -1594,7 +1592,7 @@ fn lower_call(
                     // as `transform_new_expression` (stockfix): the constructor is read before the arguments run, so
                     // it is captured when their prerequisites could change it (`new C((C = B, x))`)
                     if !effects_commute(&get_effects(&base), &get_effects_of_statements(&arg_prereqs.statements)) {
-                        base = prereqs.push_to_var(base, "class");
+                        base = prereqs.push_to_var(base, "exp");
                     }
                     prereqs.push_list(arg_prereqs.statements);
                     Ok(wrap_return_if_lua_tuple(state, node, create::call(create::property(base, "new"), values)))

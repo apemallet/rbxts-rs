@@ -6,7 +6,7 @@ The roblox-ts compiler rewritten in Rust: TypeScript to Luau, many times faster.
 ## Rules
 
 - **The same Luau as roblox-ts.** A project has to be able to switch over, and back. Differ only to fix a bug of
-  roblox-ts, and list it in `crates/rbxts_bench/parity/divergences.json`.
+  roblox-ts, and list it in `docs/differences.md`.
 - **A change of behaviour comes with a test that fails without it.** The expected Luau of a fixture is what roblox-ts
   writes, not a copy of our own output, except for a listed difference or a feature that roblox-ts doesn't have.
 - **Windows, macOS and Linux.** Mind paths, letter case, links and file events. Tests make their folders in

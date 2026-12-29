@@ -27,9 +27,7 @@ fn create_return(state: &mut TransformState<'_>, node: P<Node>, expressions: Vec
     // preserve the exact count through the private try payload, including trailing nils
     state.mark_try_uses(TryUse::Return);
     let try_return = state.ts(node, "TRY_RETURN");
-    Stmt::Return(ReturnStatement {
-        expressions: vec![try_return, create::call(globals::table::pack(), expressions)],
-    })
+    Stmt::Return(ReturnStatement { expressions: vec![try_return, create::call(globals::table::pack(), expressions)] })
 }
 
 /// `transformReturnStatementInner`: `return expression`, with `LuaTuple` values spread.

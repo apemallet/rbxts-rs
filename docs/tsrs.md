@@ -72,9 +72,7 @@ behaviour, which follows TypeScript 7.1 too; TypeScript 7.1's stands.
   category are two diagnostics, the kept copy carries the related information of all the copies, and copies whose
   related information differs only by file sort by the file name as it is (TypeScript 5 lowercased it on Windows).
 
-`crates/rbxts_bench/parity/divergences.json`'s `ts7` reasons list the parity-corpus files whose Luau a dropped
-layer changes (`ts7-accepted` in the parity report); none of the dropped layers changes Luau without plugins, so it
-lists none.
+None of the dropped layers changes Luau without plugins.
 
 ## Where tsrs comes from
 rbxts-rs builds on the official tsrs, <https://github.com/oxc-project/tsrs>, as a git dependency on a release tag. Up to
@@ -130,10 +128,8 @@ Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so 
 
    Compare each corpus's `rbxts-bench build --parity <stock reference> --report <file>` with main's report, plus
    `cargo test --workspace` for the fixtures and plugin tests. Some files differ from stock on purpose, where
-   rbxts-rs fixes a roblox-ts bug. `rbxts-bench build --parity REF --divergences crates/rbxts_bench/parity/divergences.json
-   --corpus {roblox-ts-tests,real-noplugin}` reports those as `known-fix` while their output is unchanged, and files a
-   dropped TypeScript 5 layer changes as `ts7-accepted` (see `crates/rbxts_bench/src/divergences.rs`). The corpora's
-   tsconfigs list their `types` (TypeScript 7 loads no type-root package by itself). Any other differing file, or a `stale` one, is a behaviour change. Find
+   rbxts-rs fixes a roblox-ts bug ([`differences.md`](differences.md)). The corpora's
+   tsconfigs list their `types` (TypeScript 7 loads no type-root package by itself). Any other differing file is a behaviour change. Find
    the tsrs commit that caused it, then either adapt rbxts-rs (with a `// rbxts-rs:` note) or report it upstream.
 5. **Re-measure** `rbxts-bench load` and a full build (see `bench/RESULTS.md`), so a performance regression doesn't
    slip in.
@@ -481,7 +477,7 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
 
 ## Deliberate differences: roblox-ts bugs rbxts-rs fixes
 Not TypeScript 7 matters, listed here too so every difference from stock is in one place (`internals.md` has them with
-the build): the output fixes of the divergence manifest (`crates/rbxts_bench/parity/divergences.json`), and one in
+the build): the output fixes in [`differences.md`](differences.md), and one in
 diagnostics.
 
 - **A comment directive's error span.** Without `--allowCommentDirectives`, roblox-ts reports each `@ts-ignore`,

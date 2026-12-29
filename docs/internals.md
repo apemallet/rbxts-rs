@@ -2,7 +2,7 @@
 
 ## What it promises
 
-- **Output parity with stock roblox-ts** (3.0.0, master 68648b0) for regular code: the Luau, the runtime include
+- **Output parity with stock roblox-ts** (master d850993) for regular code: the Luau, the runtime include
   folder, the diagnostics and the exit codes are stock's, byte for byte. Parity is checked against stock builds of
   roblox-ts's own tests project and of a real project (`rbxts-bench build --parity`, below), and by the fixtures under
   `crates/*/tests`.
@@ -10,8 +10,7 @@
   - TypeScript 7.1's rules where they differ from TypeScript 5's (configuration, a few diagnostics, export and union
     order, the property order and identifier set plugins get): `upgrading.md` and
     `tsrs.md`, "rbxts-rs follows TypeScript 7.1";
-  - roblox-ts bugs fixed on purpose: "Deliberate differences from stock" below and the divergence manifest
-    (`crates/rbxts_bench/parity/divergences.json`);
+  - roblox-ts bugs fixed on purpose: [`differences.md`](differences.md);
   - watch and project-reference deviations, listed in their sections below.
 
 ## Repository layout
@@ -102,7 +101,7 @@ each output with a reference build's file (identical / known-fix / stale / diffe
 `--report` writes the per-file list.
 The references are stock roblox-ts builds (roblox-ts master on TypeScript 5.9, `--optimizedLoops
 --allowCommentDirectives`) of roblox-ts's tests project (`tsconfig.bench.json`) and of a real project without
-Flamework; `--divergences crates/rbxts_bench/parity/divergences.json` classes the outputs that differ on purpose.
+Flamework.
 
 **Linked `node_modules` (workspaces, junctions).** A linked `node_modules`, `node_modules/@rbxts` or package (pnpm,
 bun and workspace installs, a junction) compiles as a copied install does. Stock roblox-ts does not: it tells Roblox
@@ -120,8 +119,8 @@ for the system. roblox-ts's Rojo resolver resolves it as Node's JavaScript `fs.r
 real folder, and so does rbxts-rs (`rbxts_project::links`), for the Rojo walk, plugins' folder listings and watch
 mode, which watches such a folder at its real path and maps its events back.
 
-**Deliberate differences from stock (roblox-ts bugs fixed).** In outputs, the fixes the divergence manifest names
-(`crates/rbxts_bench/parity/divergences.json`, each with its description; the `stockfix` fixture). In diagnostics,
+**Deliberate differences from stock (roblox-ts bugs fixed).** In outputs, the fixes [`differences.md`](differences.md)
+lists (the `stockfix` fixture). In diagnostics,
 the error for a comment directive without `--allowCommentDirectives` (`@ts-ignore`, `@ts-expect-error`,
 `@ts-nocheck`) spans its comment: stock's `createDiagnosticWithLocation` gives a range's diagnostic the length
 `range.end` instead of `end - pos`, so its underline runs from the comment past it, to the end of the file once the
@@ -136,6 +135,7 @@ in `RBXTS_RS_FIXTURE_NODE_MODULES` (default: the roblox-ts tests project's `node
 for byte; any diagnostic fails the fixture. A fixture with a `links.json` is built in each linked layout it describes
 (junctions made at test time). Without a `node_modules` the tests are skipped with a note on the terminal, or fail
 when `CI` or `RBXTS_RS_FIXTURE_REQUIRE=1` is set; a variable naming a directory without the packages is an error.
+`RBXTS_RS_FIXTURE_UPDATE=1` writes the outputs as the new expected ones instead: only for a change that is meant.
 The `json` fixture is compared as the written output tree (`expected/` is stock `rbxtsc build`'s `out`).
 
 **JSON modules** (`resolveJsonModule`) are handled as stock roblox-ts handles them: no JSON is transformed. A JSON

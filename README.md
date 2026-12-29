@@ -19,7 +19,7 @@ Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of
 ## Project goals
 
 - **Same output as roblox-ts.** Differences are all bug fixes, all of which can be seen in
-  [this list](crates/rbxts_bench/parity/divergences.json).
+  [this list](docs/differences.md).
 - **Simple installation** on Windows, macOS and Linux.
 - **Support for npm, pnpm and Bun**, including [workspaces](docs/workspaces.md).
 - **Active maintenance.** Bug reports and requests are welcome in the

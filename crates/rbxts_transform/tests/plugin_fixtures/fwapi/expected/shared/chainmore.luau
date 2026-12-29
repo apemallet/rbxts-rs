@@ -14,11 +14,11 @@ end
 local n3 = _n3
 local n4 = "inlined"
 -- declined through a `!`: lowered as usual
-local _result = get()
-if _result ~= nil then
-	_result = _result.inner
+local _n5 = get()
+if _n5 ~= nil then
+	_n5 = _n5.inner:other(sideEffect())
 end
-local n5 = _result:other(sideEffect())
+local n5 = _n5
 -- Callee::Method
 local m1 = Probed:impl(sideEffect())
 local _self = Probed
@@ -35,9 +35,9 @@ end
 local m3 = _m3
 local function methods()
 	local _self_2 = Probed
-	local _result_1 = _self_2.impl
-	if _result_1 ~= nil then
-		_result_1(_self_2, 2)
+	local _result = _self_2.impl
+	if _result ~= nil then
+		_result(_self_2, 2)
 	end
 	Probed:impl(3)
 end
@@ -46,23 +46,23 @@ local function send(make)
 	local _fn = Send.impl
 	local _exp = box.ev
 	local _exp_1 = clearBox() + make()
+	local _result = box.ev
+	if _result ~= nil then
+		_result = _result.inner
+	end
+	_fn(_exp, _exp_1, _result)
+	local _fn_1 = Send.impl
+	local _exp_2 = box.ev
+	local _exp_3 = sideEffect()
 	local _result_1 = box.ev
 	if _result_1 ~= nil then
 		_result_1 = _result_1.inner
 	end
-	_fn(_exp, _exp_1, _result_1)
-	local _fn_1 = Send.impl
-	local _exp_2 = box.ev
-	local _exp_3 = sideEffect()
+	local sent = _fn_1(_exp_2, _exp_3, _result_1)
+	-- declined: lowered as usual
 	local _result_2 = box.ev
 	if _result_2 ~= nil then
-		_result_2 = _result_2.inner
-	end
-	local sent = _fn_1(_exp_2, _exp_3, _result_2)
-	-- declined: lowered as usual
-	local _result_3 = box.ev
-	if _result_3 ~= nil then
-		_result_3 = _result_3.inner:other(clearBox() + make())
+		_result_2 = _result_2.inner:other(clearBox() + make())
 	end
 	return sent
 end

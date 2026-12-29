@@ -226,14 +226,14 @@ fn assert_expected_of(fixture: &str, report: &CompileReport, except: &[&str]) {
             failures.push(format!("{relative}: no output"));
             continue;
         };
-        // for reviewing new expectations: the build's Luau, written where this names
-        if let Some(dump) = std::env::var_os("RBXTS_RS_PLUGIN_FIXTURE_DUMP") {
-            let path = Path::new(&dump).join(&relative);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, luau).unwrap();
+        let expected_path = expected_dir.join(&relative);
+        let expected = std::fs::read_to_string(&expected_path).map(|text| text.replace("\r\n", "\n"));
+        if expected.as_ref().ok() != Some(luau) && rbxts_test_support::update_expected(&expected_path, luau.as_bytes())
+        {
+            continue;
         }
-        let expected = match std::fs::read_to_string(expected_dir.join(&relative)) {
-            Ok(text) => text.replace("\r\n", "\n"),
+        let expected = match expected {
+            Ok(text) => text,
             Err(e) => {
                 failures.push(format!("{relative}: {e}"));
                 continue;

@@ -118,9 +118,8 @@ local function sideEffects()
 	local target = { 0, 0, 0 }
 	local _binding = log(2)
 	local _binding_1 = log(3)
-	local _index = log(0) + 1
-	local _index_1 = log(1) + 1
-	target[_index], target[_index_1] = _binding, _binding_1
+	target[log(0) + 1] = _binding
+	target[log(1) + 1] = _binding_1
 	local p, q = nil, log(6)
 	if p == nil then
 		p = log(4)

@@ -72,10 +72,10 @@ local function collections(set, map, shared, weak)
 	end
 	for _binding, _binding_1 in map do
 		key = _binding
-		value = _binding_1
-		if value == nil then
-			value = 1
+		if _binding_1 == nil then
+			_binding_1 = 1
 		end
+		value = _binding_1
 		print(key, value)
 	end
 	local pair

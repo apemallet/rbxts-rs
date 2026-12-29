@@ -313,7 +313,7 @@ A 1:1 port of roblox-ts master's `src/TSTransformer`: 165 files, ~14.5k lines. I
     calls, so it measures the compiler alone.
 
   Outputs that differ from stock on purpose (TypeScript 7 behaviour, roblox-ts bugs fixed) are listed with a reason
-  in the divergence manifest, `crates/rbxts_bench/parity/divergences.json`.
+  in `docs/differences.md`.
 
 ## 10. Flamework
 

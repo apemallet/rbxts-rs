@@ -10,7 +10,8 @@ local function pushRebinds()
 		target = { 9 }
 		return 99
 	end
-	table.insert(target, rebind())
+	local _exp = target
+	table.insert(_exp, rebind())
 	return { #original, #target }
 end
 local function subRebinds()
@@ -19,7 +20,8 @@ local function subRebinds()
 		text = "xyz"
 		return 2
 	end
-	return string.sub(text, rebind())
+	local _exp = text
+	return string.sub(_exp, rebind())
 end
 -- a builtin called directly
 local function mathMaxRebinds()
@@ -28,7 +30,8 @@ local function mathMaxRebinds()
 		a = 100
 		return 2
 	end
-	return math.max(a, rebind())
+	local _exp = a
+	return math.max(_exp, rebind())
 end
 local function bitOrRebinds()
 	local a = 1
@@ -36,7 +39,8 @@ local function bitOrRebinds()
 		a = 8
 		return 2
 	end
-	return bit32.bor(a, rebind())
+	local _exp = a
+	return bit32.bor(_exp, rebind())
 end
 local function tonumberRebinds()
 	local text = "10"
@@ -44,7 +48,8 @@ local function tonumberRebinds()
 		text = "11"
 		return 2
 	end
-	return tonumber(text, rebind())
+	local _exp = text
+	return tonumber(_exp, rebind())
 end
 -- an element access with a name, written as the member
 local function mathElementRebinds()
@@ -53,7 +58,8 @@ local function mathElementRebinds()
 		a = 100
 		return 2
 	end
-	return math.max(a, rebind())
+	local _exp = a
+	return math.max(_exp, rebind())
 end
 -- four arguments are no FASTCALL
 local function mathMaxFour()
@@ -62,7 +68,8 @@ local function mathMaxFour()
 		a = 100
 		return 2
 	end
-	return math.max(a, 0, 0, rebind())
+	local _exp = a
+	return math.max(_exp, 0, 0, rebind())
 end
 -- no closure assigns the argument
 local function mathMaxPlain()

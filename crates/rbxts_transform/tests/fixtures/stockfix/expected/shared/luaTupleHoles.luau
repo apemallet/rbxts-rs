@@ -10,8 +10,8 @@ local function tupleHoles()
 end
 local function literalHoles()
 	local a = 0
-	local _
-	_, a = (tup()), 5
+	local _ = (tup())
+	a = 5
 	return a
 end
 return {

@@ -36,7 +36,7 @@ end
 local function jsxEntities()
 	return React.createElement("textlabel", {
 		Text = "a\x00b",
-		Other = "c\rd",
+		Other = "c\x0dd",
 	}, "e\x00f")
 end
 return {

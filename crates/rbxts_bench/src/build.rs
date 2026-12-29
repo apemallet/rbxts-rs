@@ -6,13 +6,6 @@
 //! - differing: the file transformed cleanly but its output differs (the first differing line is shown);
 //! - failed: other errors (roblox-ts diagnostics, internal errors);
 //! - missing: a reference file no project file produced, or an output the reference does not have.
-//!
-//! With `--divergences FILE --corpus NAME` (the manifest `parity/divergences.json`, see [`crate::divergences`]), two
-//! more classes: `known-fix`, a differing file whose output is the one the manifest lists, with the rbxts-rs fixes
-//! of roblox-ts bugs that explain it (it passes); `ts7-accepted`, the same for a file listed only for TypeScript 7
-//! differences the manifest accepts (it passes); and `stale`, a listed file that is identical to the reference
-//! again (it fails: a fix no longer shows there). `--record-divergences FIX` writes the run's differing files into the
-//! manifest under the fix (or accepted TypeScript 7 difference) `FIX`, after they were checked by hand.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -20,11 +13,10 @@ use std::path::{Path, PathBuf};
 
 use rbxts_project::{ProjectOptionLayer, flatten_diagnostic_message, nodepath};
 
-use crate::divergences::{self, Divergences};
 use rbxts_transform::{CompileOptions, CompileReport, PluginOptions, compile_project_with};
 use tsrs_diagnostics::Category;
 
-pub const USAGE: &str = "usage: rbxts-bench build [-p tsconfig.json] [--out-dir DIR] [--optimizedLoops] [--allowCommentDirectives]\n                         [--write-partial] [--no-write] [--parity REF_DIR] [--report FILE] [--show N] [--json]\n                         [--divergences FILE --corpus NAME [--record-divergences FIX]]\n  --divergences, --corpus: files that differ from the reference by known fixes of roblox-ts bugs pass as known-fix\n                         (listed only for accepted TypeScript 7 differences: ts7-accepted);\n  --record-divergences FIX: add this run's other differing files to the manifest under FIX (after checking them);\n                         [--plugin NAME]... [--timings] [--ignore-unknown-plugins] [--claims-all] [--checkers N]\n  --plugin NAME: register a test plugin (rbxts_test_plugins), in claim order; --timings: plugin hook times;\n  --ignore-unknown-plugins: a tsconfig plugins entry no registered plugin claims is not an error;\n  --claims-all: ask every matching plugin and report double claims (as RBXTS_PLUGIN_CLAIMS=all);\n  --checkers N: type checkers, each checking and transforming its files on a thread (default: rbxtsc's)";
+pub const USAGE: &str = "usage: rbxts-bench build [-p tsconfig.json] [--out-dir DIR] [--optimizedLoops] [--allowCommentDirectives]\n                         [--write-partial] [--no-write] [--parity REF_DIR] [--report FILE] [--show N] [--json]\n                         [--plugin NAME]... [--timings] [--ignore-unknown-plugins] [--claims-all] [--checkers N]\n  --plugin NAME: register a test plugin (rbxts_test_plugins), in claim order; --timings: plugin hook times;\n  --ignore-unknown-plugins: a tsconfig plugins entry no registered plugin claims is not an error;\n  --claims-all: ask every matching plugin and report double claims (as RBXTS_PLUGIN_CLAIMS=all);\n  --checkers N: type checkers, each checking and transforming its files on a thread (default: rbxtsc's)";
 
 struct Args {
     tsconfig: String,
@@ -41,9 +33,6 @@ struct Args {
     ignore_unknown_plugins: bool,
     claims_all: bool,
     checkers: Option<usize>,
-    divergences: Option<String>,
-    corpus: Option<String>,
-    record_divergences: Option<String>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -63,9 +52,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
         ignore_unknown_plugins: false,
         claims_all: false,
         checkers: None,
-        divergences: None,
-        corpus: None,
-        record_divergences: None,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -86,21 +72,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--ignore-unknown-plugins" => out.ignore_unknown_plugins = true,
             "--claims-all" => out.claims_all = true,
             "--checkers" => out.checkers = Some(crate::watch_parity::parse_checkers(&value()?)?),
-            "--divergences" => out.divergences = Some(value()?),
-            "--corpus" => out.corpus = Some(value()?),
-            "--record-divergences" => out.record_divergences = Some(value()?),
             "-h" | "--help" => return Err(USAGE.into()),
             _ => return Err(format!("unknown argument {arg}\n{USAGE}")),
         }
-    }
-    if out.divergences.is_some() != out.corpus.is_some() {
-        return Err(format!("--divergences and --corpus go together\n{USAGE}"));
-    }
-    if out.divergences.is_some() && out.parity.is_none() {
-        return Err(format!("--divergences needs --parity\n{USAGE}"));
-    }
-    if out.record_divergences.is_some() && out.divergences.is_none() {
-        return Err(format!("--record-divergences needs --divergences and --corpus\n{USAGE}"));
     }
     Ok(out)
 }
@@ -108,12 +82,6 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Class {
     Identical,
-    /// Differing, by the fixes the divergence manifest lists for exactly this output.
-    KnownFix,
-    /// Differing, by accepted TypeScript 7 differences only, which the manifest lists for exactly this output.
-    Ts7Accepted,
-    /// Listed in the divergence manifest, but identical to the reference.
-    Stale,
     Differing,
     Failed,
     Missing,
@@ -123,9 +91,6 @@ impl Class {
     fn label(self) -> &'static str {
         match self {
             Class::Identical => "identical",
-            Class::KnownFix => "known-fix",
-            Class::Ts7Accepted => "ts7-accepted",
-            Class::Stale => "stale",
             Class::Differing => "differing",
             Class::Failed => "failed",
             Class::Missing => "missing",
@@ -137,8 +102,6 @@ struct FileParity {
     relative: String,
     class: Class,
     detail: String,
-    /// The output of a differing file (for recording divergences).
-    output: Option<String>,
 }
 
 fn first_difference(ours: &str, reference: &str) -> String {
@@ -170,12 +133,7 @@ fn collect_files(dir: &Path, base: &Path, out: &mut BTreeSet<String>) {
     }
 }
 
-fn parity(
-    report: &CompileReport,
-    out_dir: &str,
-    reference_dir: &str,
-    divergences: Option<&Divergences>,
-) -> Vec<FileParity> {
+fn parity(report: &CompileReport, out_dir: &str, reference_dir: &str) -> Vec<FileParity> {
     let mut results = Vec::new();
     let mut produced = BTreeSet::new();
     for outcome in &report.files {
@@ -183,7 +141,6 @@ fn parity(
         produced.insert(relative.clone());
         let reference_path = PathBuf::from(reference_dir).join(&relative);
         let reference = std::fs::read_to_string(&reference_path).ok();
-        let mut output = None;
         let (class, detail) = if !outcome.is_clean() {
             let first = outcome
                 .diagnostics
@@ -193,33 +150,14 @@ fn parity(
                 .unwrap_or_default();
             (Class::Failed, first)
         } else {
-            let listed = divergences.and_then(|d| d.get(&relative));
             match (&outcome.luau, &reference) {
-                (Some(ours), Some(reference)) if ours == reference => match listed {
-                    Some(entry) => (Class::Stale, format!("listed for {}, but identical", entry.fixes.join(", "))),
-                    None => (Class::Identical, String::new()),
-                },
-                (Some(ours), Some(_)) if listed.is_some_and(|e| e.output == divergences::hash(ours)) => {
-                    let entry = listed.expect("listed");
-                    let only_ts7 = divergences.is_some_and(|d| d.only_ts7(entry));
-                    (if only_ts7 { Class::Ts7Accepted } else { Class::KnownFix }, entry.fixes.join(", "))
-                }
-                (Some(ours), Some(reference)) => {
-                    output = Some(ours.clone());
-                    let first = first_difference(ours, reference);
-                    match listed {
-                        Some(entry) => (
-                            Class::Differing,
-                            format!("{first} (listed for {}, another output)", entry.fixes.join(", ")),
-                        ),
-                        None => (Class::Differing, first),
-                    }
-                }
+                (Some(ours), Some(reference)) if ours == reference => (Class::Identical, String::new()),
+                (Some(ours), Some(reference)) => (Class::Differing, first_difference(ours, reference)),
                 (Some(_), None) => (Class::Missing, "not in the reference".to_owned()),
                 (None, _) => (Class::Failed, "no output".to_owned()),
             }
         };
-        results.push(FileParity { relative, class, detail, output });
+        results.push(FileParity { relative, class, detail });
     }
     let mut reference_files = BTreeSet::new();
     collect_files(Path::new(reference_dir), Path::new(reference_dir), &mut reference_files);
@@ -228,7 +166,6 @@ fn parity(
             relative: relative.clone(),
             class: Class::Missing,
             detail: "no project file produced it".to_owned(),
-            output: None,
         });
     }
     results.sort_by(|a, b| a.class.cmp(&b.class).then_with(|| a.relative.cmp(&b.relative)));
@@ -374,49 +311,17 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
     let mut status = i32::from(report.has_errors());
     if let Some(reference_dir) = &args.parity {
         let out_dir = report.out_dir.clone();
-        let mut divergences = match (&args.divergences, &args.corpus) {
-            (Some(file), Some(corpus)) => match Divergences::load(file, corpus) {
-                Ok(d) => Some(d),
-                Err(e) => {
-                    eprintln!("rbxts-bench build: {e}");
-                    return 2;
-                }
-            },
-            _ => None,
-        };
-        let results = parity(&report, &out_dir, reference_dir, divergences.as_ref());
+        let results = parity(&report, &out_dir, reference_dir);
         let mut counts: BTreeMap<Class, usize> = BTreeMap::new();
         for r in &results {
             *counts.entry(r.class).or_default() += 1;
         }
         let mut text = String::new();
-        let summary: Vec<String> = [
-            Class::Identical,
-            Class::KnownFix,
-            Class::Ts7Accepted,
-            Class::Stale,
-            Class::Differing,
-            Class::Failed,
-            Class::Missing,
-        ]
-        .iter()
-        .filter(|c| divergences.is_some() || !matches!(c, Class::KnownFix | Class::Ts7Accepted | Class::Stale))
-        .map(|c| format!("{} {}", c.label(), counts.get(c).copied().unwrap_or(0)))
-        .collect();
+        let summary: Vec<String> = [Class::Identical, Class::Differing, Class::Failed, Class::Missing]
+            .iter()
+            .map(|c| format!("{} {}", c.label(), counts.get(c).copied().unwrap_or(0)))
+            .collect();
         let _ = writeln!(text, "parity vs {reference_dir}: {}", summary.join(", "));
-        if let Some(d) = &divergences {
-            let mut by_fix: BTreeMap<&str, usize> = BTreeMap::new();
-            for r in results.iter().filter(|r| matches!(r.class, Class::KnownFix | Class::Ts7Accepted)) {
-                for fix in r.detail.split(", ") {
-                    *by_fix.entry(fix).or_default() += 1;
-                }
-            }
-            for (fix, files) in by_fix {
-                let kind = if d.is_ts7(fix) { "ts7 accepted" } else { "known fix" };
-                let _ =
-                    writeln!(text, "  {kind} {fix}: {files} files ({})", d.describe(fix).unwrap_or("not described"));
-            }
-        }
         let mut full = text.clone();
         for r in &results {
             let line = format!("{:<11} {}  {}", r.class.label(), r.relative, r.detail);
@@ -424,8 +329,7 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
         }
         let mut shown = 0;
         for r in &results {
-            if matches!(r.class, Class::Differing | Class::Stale | Class::Failed | Class::Missing) && shown < args.show
-            {
+            if matches!(r.class, Class::Differing | Class::Failed | Class::Missing) && shown < args.show {
                 let _ = writeln!(text, "{:<11} {}  {}", r.class.label(), r.relative, r.detail);
                 shown += 1;
             }
@@ -436,28 +340,7 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
         {
             eprintln!("rbxts-bench build: could not write {report_path}: {e}");
         }
-        if let (Some(d), Some(fix)) = (&mut divergences, &args.record_divergences) {
-            let differing: Vec<(String, String)> =
-                results.iter().filter_map(|r| r.output.as_ref().map(|o| (r.relative.clone(), o.clone()))).collect();
-            let identical: Vec<String> =
-                results.iter().filter(|r| r.class == Class::Stale).map(|r| r.relative.clone()).collect();
-            match d.record(fix, &differing, &identical) {
-                Ok(changes) => {
-                    for change in changes {
-                        println!("divergences: {change}");
-                    }
-                }
-                Err(e) => {
-                    eprintln!("rbxts-bench build: {e}");
-                    return 2;
-                }
-            }
-        }
-        let passing = [Class::Identical, Class::KnownFix, Class::Ts7Accepted]
-            .iter()
-            .map(|c| counts.get(c).copied().unwrap_or(0))
-            .sum::<usize>();
-        if passing != results.len() {
+        if results.iter().any(|r| r.class != Class::Identical) {
             status = status.max(1);
         }
     }

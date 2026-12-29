@@ -86,8 +86,8 @@ fn transform_loop_variables(
         }
         let symbol = symbol_of(state, id);
         let carried_id = temp_id(id.text());
-        let copy_id = (!symbol_references_in(state, id, initializer).is_empty())
-            .then(|| temp_id(format!("{}Copy", id.text())));
+        let copy_id =
+            (!symbol_references_in(state, id, initializer).is_empty()).then(|| temp_id(format!("{}Copy", id.text())));
         state.symbol_to_id_map.insert(symbol, copy_id.as_ref().unwrap_or(&carried_id).clone());
         loop_variables.push(LoopVariable { id, symbol, carried_id, copy_id });
     }

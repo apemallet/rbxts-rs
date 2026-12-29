@@ -77,72 +77,73 @@ local function assignments()
 	a, b = luaTuple()
 	local _
 	_, b = luaTuple()
-	local _index = getIndex() + 1
-	target.p, list[_index] = luaTuple()
+	local _binding_8, _binding_9 = luaTuple()
+	target.p = _binding_8
+	list[getIndex() + 1] = _binding_9
 	-- array literals with calls and effects
 	a, b = (luaTuple()), b
 	local _array = { 1 }
 	local _length = #_array
 	local _array_1 = obj.list
 	table.move(_array_1, 1, #_array_1, _length + 1, _array)
-	local _binding_8 = _array
-	x = _binding_8[1]
-	y = _binding_8[2]
-	a = _binding_8[3]
+	local _binding_10 = _array
+	x = _binding_10[1]
+	y = _binding_10[2]
+	a = _binding_10[3]
 	-- used as expressions
-	local _binding_9 = obj.list
-	a = _binding_9[1]
-	b = _binding_9[2]
-	local result = _binding_9
-	local _binding_10 = obj
-	x = _binding_10.x
-	y = _binding_10.y
-	local result2 = _binding_10
-	local _binding_11 = obj
-	x = _binding_11.x
-	local result3 = _binding_11
+	local _binding_11 = obj.list
+	a = _binding_11[1]
+	b = _binding_11[2]
+	local result = _binding_11
+	local _binding_12 = obj
+	x = _binding_12.x
+	y = _binding_12.y
+	local result2 = _binding_12
+	local _binding_13 = obj
+	x = _binding_13.x
+	local result3 = _binding_13
 	local empty = (obj.list)
 	local emptyObject = obj
 	-- nested patterns and defaults
 	local n0 = 0
 	local n1 = 0
-	local _binding_12
-	n0, _binding_12 = 1, { 2 }
-	n1 = _binding_12[1]
-	local _binding_13 = obj.list
-	local _binding_14 = _binding_13[1]
-	if _binding_14 == nil then
-		_binding_14 = 4
+	n0 = 1
+	local _binding_14 = { 2 }
+	n1 = _binding_14[1]
+	local _binding_15 = obj.list
+	local _binding_16 = _binding_15[1]
+	if _binding_16 == nil then
+		_binding_16 = 4
 	end
-	n0 = _binding_14
-	n1 = _binding_13[2]
-	local _binding_15
-	n0, _binding_15 = 1, obj
-	n1 = _binding_15.y
-	local _binding_16 = obj
-	local _binding_17 = _binding_16.list
-	n0 = _binding_17[1]
-	local _binding_18 = _binding_17[2]
-	if _binding_18 == nil then
-		_binding_18 = 7
+	n0 = _binding_16
+	n1 = _binding_15[2]
+	n0 = 1
+	local _binding_17 = obj
+	n1 = _binding_17.y
+	local _binding_18 = obj
+	local _binding_19 = _binding_18.list
+	n0 = _binding_19[1]
+	local _binding_20 = _binding_19[2]
+	if _binding_20 == nil then
+		_binding_20 = 7
 	end
-	n1 = _binding_18
-	local _binding_19 = obj
-	n0 = _binding_19.x
-	local _binding_20 = _binding_19.list
-	n1 = _binding_20[2]
+	n1 = _binding_20
+	local _binding_21 = obj
+	n0 = _binding_21.x
+	local _binding_22 = _binding_21.list
+	n1 = _binding_22[2]
 	-- nested patterns below a rest element
 	local source = { 1, { 42 }, { 99 } }
-	local _binding_21 = source
-	n0 = _binding_21[1]
-	local _binding_22 = table.move(_binding_21, 2, #_binding_21, 1, {})
-	local _binding_23 = _binding_22[1]
-	n1 = _binding_23[1]
-	local _binding_24 = obj.list
-	a = _binding_24[1]
-	local _binding_25 = table.move(_binding_24, 2, #_binding_24, 1, {})
-	b = _binding_25[1]
-	x = _binding_25[2]
+	local _binding_23 = source
+	n0 = _binding_23[1]
+	local _binding_24 = table.move(_binding_23, 2, #_binding_23, 1, {})
+	local _binding_25 = _binding_24[1]
+	n1 = _binding_25[1]
+	local _binding_26 = obj.list
+	a = _binding_26[1]
+	local _binding_27 = table.move(_binding_26, 2, #_binding_26, 1, {})
+	b = _binding_27[1]
+	x = _binding_27[2]
 	return { a, b, x, y, rest, objRest, result, result2, result3, empty, emptyObject, n0, n1 }
 end
 return {
