@@ -61,11 +61,12 @@ mkdirSync(join(tests, "out", "diagnostics"), { recursive: true });
 run("rojo", ["build", tests, "-o", join(tests, "test.rbxl")]);
 run("lune", ["run", join(tests, "runTestsWithLune.luau"), join(tests, "test.rbxl")]);
 
-// the files that must not: each is named after its error, whose text is in roblox-ts's list when it is a plain one
+// the files that must not: each is named after its error, whose text is in our list when it is a plain one
 const texts = new Map();
-const list = readFileSync(join(checkout, "src", "Shared", "diagnostics.ts"), "utf8");
-for (const [, name, quoted] of list.matchAll(/^\t(\w+): error\(\s*("(?:[^"\\]|\\.)*")/gm)) {
-	texts.set(name, JSON.parse(quoted));
+const list = readFileSync(join(root, "crates/rbxts_transform/src/shared/diagnostics.rs"), "utf8");
+for (const [, name, quoted] of list.matchAll(/^ {8}(\w+) = \[\s*("(?:[^"\\]|\\.)*")/gm)) {
+	const camelCase = name.replace(/_(\w)/g, (_, letter) => letter.toUpperCase());
+	texts.set(camelCase, JSON.parse(quoted));
 }
 const errorOf = new Map();
 for (const file of readdirSync(join(tests, "src", "diagnostics")).filter(file => /\.tsx?$/.test(file))) {

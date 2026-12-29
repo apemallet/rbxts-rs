@@ -35,6 +35,8 @@ The Rojo project "…/default.project.json" is missing the folder "…/include",
 Suggestion: Add "include": { "$path": "include" } to ReplicatedStorage, or change the folder with --includePath.
 ```
 
+Errors about unsupported syntax, such as `#name`, getters or regular expressions, say what to write instead.
+
 ## Less work at runtime
 
 - A small function written as the callback of `map`, `filter`, `forEach`, `find`, `findIndex`, `some`, `every` or
