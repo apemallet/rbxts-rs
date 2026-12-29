@@ -1,4 +1,4 @@
-//! `Cx::live_before_statement` (docs/design.md §9): the Luau locals and registers live where
+//! `Cx::live_before_statement` (docs/design.md, "Plugins"): the Luau locals and registers live where
 //! `insert_before_statement` places statements, counted on the Luau being built.
 //!
 //! The lowering keeps a stack of [`LiveFrame`]s, one per Luau block it is building, only in builds with plugins: a

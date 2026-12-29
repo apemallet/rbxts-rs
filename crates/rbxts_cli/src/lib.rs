@@ -1,5 +1,5 @@
 //! An `rbxtsc`-compatible command line (roblox-ts's `CLI/commands/build.ts`) over `rbxts_transform`, with
-//! compiled-in plugins (docs/design.md §11.6):
+//! compiled-in plugins (docs/design.md, "Plugins"):
 //!
 //! ```no_run
 //! fn main() -> std::process::ExitCode {
@@ -16,7 +16,7 @@
 //! layout: on stdout, every diagnostic as TypeScript 7.1's `tsc` prints it ([`pretty_output`]: pretty with a code frame
 //! and an error summary, or plain; fatal errors and "Unable to find tsconfig.json!" as roblox-ts text diagnostics),
 //! and argument errors as yargs's message alone. `-w` / `--watch` runs watch mode ([`watch`],
-//! docs/design.md §14), with `--usePolling` and `--events json` (machine-readable build events on stdout).
+//! docs/design.md, "Rebuilds"), with `--usePolling` and `--events json` (machine-readable build events on stdout).
 //!
 //! rbxts-rs's own options besides `--timings` and `--events`: `--checkers <n>`, the number of type checkers, each
 //! checking and transforming its share of the files on a thread of its own (default

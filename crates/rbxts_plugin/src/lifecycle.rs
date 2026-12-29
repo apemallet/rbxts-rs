@@ -1,4 +1,4 @@
-//! The build lifecycle a plugin sees (docs/design.md §14).
+//! The build lifecycle a plugin sees (docs/design.md, "Rebuilds").
 //!
 //! ```text
 //! build(kind, changes)

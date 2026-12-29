@@ -218,9 +218,9 @@ fn live_before_statement_is_exact_before_every_statement_of_the_fixtures() {
     assert!(tally.marks.len() > 1000, "{}", tally.marks.len());
 }
 
-/// `hoist_spillable_named` and `insert_before_root_statement` (docs/design.md §9): one list, in call order, before
-/// the root statement; a spill keeps the order, turns the declaration into a field assignment in place, declares the
-/// table right before it and rewrites the uses, root insertions' included.
+/// `hoist_spillable_named` and `insert_before_root_statement` (docs/design.md, "Plugins"): one list, in call order,
+/// before the root statement; a spill keeps the order, turns the declaration into a field assignment in place,
+/// declares the table right before it and rewrites the uses, root insertions' included.
 #[test]
 fn hoists_and_root_insertions_keep_call_order() {
     let Some(node_modules) = rbxts_test_support::node_modules_or_skip(module_path!()) else { return };

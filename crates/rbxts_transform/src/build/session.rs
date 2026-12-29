@@ -1,5 +1,5 @@
-//! [`BuildSession`]: the build lifecycle of docs/design.md §14 over one project, for one build (`rbxtsc build`) or many
-//! (watch mode, the parity harness).
+//! [`BuildSession`]: the build lifecycle of docs/design.md, "Rebuilds" over one project, for one build (`rbxtsc
+//! build`) or many (watch mode, the parity harness).
 //!
 //! A build is `build(kind, changes)`:
 //! 1. **Load the program** and the project setup, as roblox-ts does every build: module resolution, the Rojo

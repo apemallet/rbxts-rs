@@ -1,4 +1,4 @@
-//! [`PluginHost`]: the plugins of one checker (docs/design.md §6, §11.1).
+//! [`PluginHost`]: the plugins of one checker (docs/design.md, "Threads" and "Plugins").
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;

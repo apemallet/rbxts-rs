@@ -1,4 +1,4 @@
-//! Which files a build transforms (docs/design.md §14 "Invalidation", census §6.3).
+//! Which files a build transforms (docs/design.md, "Rebuilds").
 //!
 //! Every program file gets a [`FileFacts`]: its text version, the files it references, the modules it augments and
 //! whether it affects the global scope. Against the facts of the last committed build:
@@ -9,14 +9,14 @@
 //!   type reference directives and the file's module augmentations;
 //! - **TypeScript's global rule:** a seed, deleted file or file the closure reaches that affects the global scope
 //!   (a script file, a `declare global`, a global `.d.ts`) or declares an ambient module invalidates every file
-//!   (roblox-ts misses this, census S1). Reached files count because a global declaration whose types come from a
+//!   (roblox-ts misses this). Reached files count because a global declaration whose types come from a
 //!   changed module changes every file's view of the globals (TypeScript's `handleDtsMayChangeOfGlobalScope`);
 //! - **case-only renames:** a file whose path key is unchanged but whose spelling changed is a seed (its output's
 //!   name changes);
-//! - **augmentation edges:** a file in the closure that augments module X brings in every file that reaches X (census
-//!   S2), so an edit that only changes an augmentation's types re-transforms X's importers.
+//! - **augmentation edges:** a file in the closure that augments module X brings in every file that reaches X,
+//!   so an edit that only changes an augmentation's types re-transforms X's importers.
 //!
-//! `assumeChangesOnlyAffectDirectDependencies` is refused at setup (census S3).
+//! `assumeChangesOnlyAffectDirectDependencies` is refused at setup.
 
 use std::collections::VecDeque;
 use std::hash::Hasher;
