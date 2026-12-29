@@ -29,6 +29,7 @@
 //!   case-only rename of a source), so the Rojo instance name follows, as in a build into an empty directory.
 
 use std::io;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -885,7 +886,12 @@ pub fn clean(services: &ProjectServices, outputs: &ProjectOutputs, listing: &Lis
     candidates.sort_by_key(|d| std::cmp::Reverse(d.split(['/', '\\']).count()));
     for directory in candidates {
         if std::fs::read_dir(&directory).is_ok_and(|mut d| d.next().is_none()) {
-            std::fs::remove_dir(&directory).map_err(|e| format!("could not delete {directory}: {e}"))?;
+            match std::fs::remove_dir(&directory) {
+                Ok(()) => {}
+                // another program deleted it, or put a file into it, since the line above
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty) => {}
+                Err(e) => return Err(format!("could not delete {directory}: {e}")),
+            }
         }
     }
     deleted.sort();
