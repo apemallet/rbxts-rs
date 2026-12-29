@@ -1,7 +1,7 @@
 //! The compiler's incremental state on disk (docs/design.md §14), for an `incremental` or `composite` project: what the
 //! next build in a new process needs to transform only the changed closure.
 //!
-//! It sits beside roblox-ts's build info, as `<base>.rbxts-rs.buildinfo` (roblox-ts's `<base>.rbxtsc.tsbuildinfo`
+//! It sits beside roblox-ts's build info, as `<base>.rbxts-rs.tsbuildinfo` (roblox-ts's `<base>.rbxtsc.tsbuildinfo`
 //! has another format), and is written last in the commit (after the plugins' state files), so a crash never
 //! leaves it newer than what it describes. It holds the compiler's identity, the plugins' names and versions, the
 //! salt (options, configs, Rojo files), each program file's facts, and the artifacts the build wrote. A different
@@ -519,13 +519,13 @@ mod tests {
             outputs: vec![("e:/p/out/a.luau".into(), Stamp { size: 12, hash: 0xfedc_ba98_7654_3210, modified: 0 })],
         };
         let dir = std::env::temp_dir().join(format!("rbxts-rs-state-{}", std::process::id()));
-        let path = dir.join("tsconfig.rbxts-rs.buildinfo");
+        let path = dir.join("tsconfig.rbxts-rs.tsbuildinfo");
         let path = path.to_string_lossy().into_owned();
         assert!(state.write(&path).unwrap());
         assert!(!state.write(&path).unwrap());
         assert_eq!(DiskState::read(&path), Some(state));
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(state_path("E:/p/out/tsconfig.rbxtsc.tsbuildinfo"), "E:/p/out/tsconfig.rbxts-rs.buildinfo");
+        assert_eq!(state_path("E:/p/out/tsconfig.rbxtsc.tsbuildinfo"), "E:/p/out/tsconfig.rbxts-rs.tsbuildinfo");
     }
 
     #[test]

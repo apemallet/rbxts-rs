@@ -1459,9 +1459,9 @@ fn incremental_state_path_names_the_compilers_state_file() {
     assert_eq!(errors(&report), Vec::<String>::new());
     // (`rootDir` src and `outDir` out put TypeScript's build info, so roblox-ts's and the compiler's, at the project
     // directory: `out/` plus the tsconfig's path relative to `src/`)
-    let expected = format!("probe: incremental state at {root}/tsconfig.rbxts-rs.buildinfo");
+    let expected = format!("probe: incremental state at {root}/tsconfig.rbxts-rs.tsbuildinfo");
     assert_eq!(state_message(&report), vec![expected.clone()]);
-    assert!(project.root.join("tsconfig.rbxts-rs.buildinfo").is_file(), "the compiler's state is that file");
+    assert!(project.root.join("tsconfig.rbxts-rs.tsbuildinfo").is_file(), "the compiler's state is that file");
 
     // the same path for builds that write no state: --noWrite, write-partial, an outDir override
     let elsewhere = project.root.join("elsewhere").to_string_lossy().into_owned();
@@ -1476,12 +1476,12 @@ fn incremental_state_path_names_the_compilers_state_file() {
         assert_eq!(state_message(&report), vec![expected.clone()], "{label}");
     }
 
-    // composite, with tsBuildInfoFile: `<base>.tsbuildinfo` gives `<base>.rbxts-rs.buildinfo`
+    // composite, with tsBuildInfoFile: `<base>.tsbuildinfo` gives `<base>.rbxts-rs.tsbuildinfo`
     project.write("tsconfig.json", &with("\"composite\": true, \"tsBuildInfoFile\": \"cache/build.tsbuildinfo\","));
     let report = project.build_compile(&["probe"], None, |_| {}, |o| o.no_write = true);
     assert_eq!(
         state_message(&report),
-        vec![format!("probe: incremental state at {root}/cache/build.rbxts-rs.buildinfo")]
+        vec![format!("probe: incremental state at {root}/cache/build.rbxts-rs.tsbuildinfo")]
     );
 }
 

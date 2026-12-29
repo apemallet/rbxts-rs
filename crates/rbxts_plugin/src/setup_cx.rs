@@ -96,7 +96,7 @@ impl<'a> SetupCx<'a> {
         SetupCx { backend, incremental_state_path: OnceCell::new() }
     }
 
-    /// The compiler's incremental state file of this project, absolute: `<base>.rbxts-rs.buildinfo` beside
+    /// The compiler's incremental state file of this project, absolute: `<base>.rbxts-rs.tsbuildinfo` beside
     /// roblox-ts's build info (`<base>.rbxtsc.tsbuildinfo`, [`rbxts_project::setup::incremental_state_path`]).
     /// Deleting it makes the next build of the project a clean one, so it is the file a remedy asks the user to
     /// delete. `None` only when the project is not `incremental` or `composite` (no build of it keeps state).

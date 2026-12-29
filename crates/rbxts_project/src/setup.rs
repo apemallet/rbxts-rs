@@ -691,12 +691,12 @@ pub fn get_root_dirs(opts: &CompilerOptions) -> Vec<String> {
 }
 
 /// Where rbxts-rs keeps the incremental state of a project whose roblox-ts build info is `build_info`
-/// (`PathTranslator::build_info_output_path`, `<base>.rbxtsc.tsbuildinfo`): `<base>.rbxts-rs.buildinfo` beside it,
+/// (`PathTranslator::build_info_output_path`, `<base>.rbxtsc.tsbuildinfo`): `<base>.rbxts-rs.tsbuildinfo` beside it,
 /// with `.rbxtsc.tsbuildinfo`, else `.tsbuildinfo`, stripped. The one naming of the file, for the compiler's state and
 /// for plugins (`SetupCx::incremental_state_path`).
 pub fn incremental_state_path(build_info: &str) -> String {
     let base = build_info.strip_suffix(".rbxtsc.tsbuildinfo").or_else(|| build_info.strip_suffix(".tsbuildinfo"));
-    format!("{}.rbxts-rs.buildinfo", base.unwrap_or(build_info))
+    format!("{}.rbxts-rs.tsbuildinfo", base.unwrap_or(build_info))
 }
 
 /// The build info of an incremental or composite build, TypeScript 7.1's `GetBuildInfoFileName` (tsrs's

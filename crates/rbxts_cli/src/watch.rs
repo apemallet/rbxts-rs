@@ -417,9 +417,7 @@ fn holds_only_own(dir: &Path, own: &Own) -> bool {
                 *files += 1;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let path = path_text(&entry.path());
-                name.ends_with(".tsbuildinfo")
-                    || name.ends_with(".rbxts-rs.buildinfo")
-                    || is_own(&path, &key(&path), own)
+                name.ends_with(".tsbuildinfo") || is_own(&path, &key(&path), own)
             }
             Err(_) => false,
         })
