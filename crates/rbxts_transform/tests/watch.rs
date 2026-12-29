@@ -17,8 +17,6 @@
 //! Like `tests/plugins.rs`, the fixture links a `node_modules` (`RBXTS_RS_FIXTURE_NODE_MODULES`, else the roblox-ts
 //! tests project's); without one the tests are skipped.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1672,6 +1670,7 @@ fn a_new_output_beside_unchanged_ones_writes_only_itself() {
 
 /// Opens `path` the way an editor or Rojo may hold it: reading and writing shared, deleting not, so nothing can
 /// rename over it or rename it.
+#[cfg(windows)]
 fn hold(path: &Path) -> std::fs::File {
     use std::os::windows::fs::OpenOptionsExt;
     const FILE_SHARE_READ: u32 = 1;
@@ -1692,6 +1691,7 @@ fn commit_leftovers(dir: &Path) -> Vec<String> {
 /// A rename into place that fails after others went through (an output another process holds past the retries)
 /// rolls the commit back: the outputs already replaced get their old bytes again, no temporary file or kept copy is
 /// left, and the build reports the held one. Released, the next build writes both.
+#[cfg(windows)] // elsewhere an open file doesn't stop a rename
 #[test]
 fn a_failed_rename_into_place_rolls_the_commit_back() {
     let Some((copy, root)) = keeper_copy("rollback", false) else { return };
@@ -1734,6 +1734,7 @@ fn a_failed_rename_into_place_rolls_the_commit_back() {
 /// A commit that made new folders for new outputs (written there without a look, as a clean build's are) and then
 /// fails at a rename into place removes those outputs and folders again: the output tree is the last build's, entry
 /// for entry. Released, the next build writes them.
+#[cfg(windows)]
 #[test]
 fn a_failed_commit_removes_the_folders_it_made() {
     let Some((copy, root)) = keeper_copy("rollbackdirs", false) else { return };
@@ -1772,6 +1773,7 @@ fn a_failed_commit_removes_the_folders_it_made() {
 
 /// Case-only renames of two sources whose outputs another process holds: both failures are reported (not only the
 /// first), nothing is written, and the case renames made are undone.
+#[cfg(windows)]
 #[test]
 fn every_failed_case_rename_is_reported() {
     let Some((copy, root)) = keeper_copy("caserename", false) else { return };

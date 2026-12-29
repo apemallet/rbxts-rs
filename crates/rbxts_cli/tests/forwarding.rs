@@ -24,8 +24,6 @@
 //! fixture's. Errors in a package's declaration file (c12, under `packages`, copied into `node_modules` beside the
 //! roblox-ts types) are in no file's `getPreEmitDiagnostics`: the build passes.
 
-#![cfg(windows)]
-
 use std::path::Path;
 
 use rbxts_project::{ProjectOptionLayer, STACK_SIZE};

@@ -6,8 +6,6 @@
 //!   file's glob matches, a glob root removed and created again; events that change no answer start nothing; a
 //!   listed directory that cannot be watched and builds failing before `finish` start no rebuild loop.
 
-#![cfg(windows)]
-
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -73,14 +71,7 @@ impl Project {
         }
         project.write("src/shared/marked.ts", "// probe-inputs\nexport const marked = 1;\n");
         project.write("src/shared/globbed.ts", "// probe-inputs probe-glob\nexport const globbed = 1;\n");
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(project.0.join("node_modules").to_string_lossy().replace('/', "\\"))
-            .arg(node_modules.to_string_lossy().replace('/', "\\"))
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "could not link node_modules");
+        rbxts_test_support::link_dir(&project.0.join("node_modules"), &node_modules);
         Some(project)
     }
 
@@ -101,11 +92,7 @@ impl Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
-        let _ = Command::new("cmd")
-            .args(["/C", "rmdir"])
-            .arg(self.0.join("node_modules").to_string_lossy().replace('/', "\\"))
-            .stderr(Stdio::null())
-            .status();
+        rbxts_test_support::unlink_dir(&self.0.join("node_modules"));
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

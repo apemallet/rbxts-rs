@@ -13,8 +13,6 @@
 //! Like `tests/watch.rs`, the fixture links a `node_modules` (`RBXTS_RS_FIXTURE_NODE_MODULES`, else the roblox-ts
 //! tests project's); without one the tests are skipped.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 
 use rbxts_plugin::BuildKind;
