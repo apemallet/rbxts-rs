@@ -32,6 +32,8 @@ pub struct MultiTransformState {
     pub is_method_cache: FxHashMap<P<Type>, bool>,
     /// `isReportedByNoUnstableThisTypeCache`: the nodes already reported.
     pub is_reported_by_no_unstable_this_type: FxHashSet<P<Node>>,
+    /// `isReportedByNoLuaTupleCallback`: the nodes already reported.
+    pub is_reported_by_no_lua_tuple_callback: FxHashSet<P<Node>>,
     /// `isDefinedAsLetCache`
     pub is_defined_as_let_cache: FxHashMap<P<Symbol>, bool>,
     /// `isAnyOrAnyArrayCache` (`validateNotAnyType`).

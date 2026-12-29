@@ -12,6 +12,7 @@ use crate::util::ensure_transform_order::ensure_transform_order;
 use crate::util::is_blocked_by_try_statement::is_return_blocked_by_try_statement;
 use crate::util::traversal::skip_downwards;
 use crate::util::types::{get_first_defined_symbol, is_lua_tuple_type, is_possibly_undefined};
+use crate::util::validate_lua_tuple::{get_declaration_signature, validate_tuple_assignment};
 
 fn is_tuple_macro(state: &mut TransformState<'_>, expression: P<Node>) -> bool {
     let callee_type = state.get_type(expression.expression().expect("a call has a callee"));
@@ -55,8 +56,10 @@ pub fn transform_return_statement_inner(state: &mut TransformState<'_>, return_e
 
     // the function's own signature decides how many values it returns
     let function = tsrs_ast::get_containing_function(return_exp).expect("a return is in a function");
-    let signature = state.checker.get_signature_from_declaration_exported(function);
+    let signature = get_declaration_signature(state, function);
     let return_type = state.checker.get_return_type_of_signature_exported(signature);
+    let returned = state.get_type(return_exp);
+    validate_tuple_assignment(state, inner, returned, return_type);
     let expressions = match value {
         value if !is_lua_tuple_type(state, return_type) => vec![value],
         Expr::Array(members) => members,

@@ -217,6 +217,24 @@ pub mod errors {
         expected_method_got_function = ["Attempted to assign non-method where method was expected."];
         expected_function_got_method = ["Attempted to assign method where non-method was expected."];
 
+        no_lua_tuple_type_argument = [
+            "This generic expects one value, but LuaTuple represents multiple returns.",
+            suggestion(
+                "Use an ordinary tuple type for stored data or constrain the type parameter to LuaTuple for multiple returns.",
+            ),
+        ];
+        no_lua_tuple_callback = [
+            "These signatures disagree on how a LuaTuple is passed or returned.",
+            suggestion(
+                "Use LuaTuple for multiple returns on both signatures, or return an ordinary tuple from a wrapper like (): [number, number] => pair().",
+            ),
+        ];
+        no_mixed_lua_tuple_return = [
+            "A function cannot return both a LuaTuple and a single value.",
+            suggestion(
+                "Use an ordinary tuple for stored data, e.g. [number, number] | undefined, or put the union inside LuaTuple for multiple returns.",
+            ),
+        ];
         no_mixed_string_index = [
             "Cannot index a type containing both strings and other types!",
             suggestion("Narrow the value to a string or a non-string type before indexing."),

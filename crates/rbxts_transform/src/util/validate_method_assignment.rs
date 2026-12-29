@@ -10,11 +10,20 @@ use crate::util::is_method::{is_method, is_method_from_type};
 use crate::util::is_valid_method_index_without_call::is_valid_method_index_without_call;
 use crate::util::traversal::{skip_downwards, skip_upwards};
 use crate::util::types::walk_types;
+use crate::util::validate_lua_tuple::validate_tuple_assignment;
 
 fn has_call_signatures(state: &mut TransformState<'_>, t: P<Type>) -> bool {
     let mut has = false;
     walk_types(state, t, &mut |state, t| {
         has = has || !state.checker.get_signatures_of_type_exported(t, SignatureKind::Call).is_empty();
+    });
+    has
+}
+
+fn has_construct_signatures(state: &mut TransformState<'_>, t: P<Type>) -> bool {
+    let mut has = false;
+    walk_types(state, t, &mut |state, t| {
+        has = has || !state.checker.get_signatures_of_type_exported(t, SignatureKind::Construct).is_empty();
     });
     has
 }
@@ -59,6 +68,7 @@ fn is_zero_parameter_function(state: &mut TransformState<'_>, mut node: P<Node>)
 }
 
 fn validate_types(state: &mut TransformState<'_>, node: P<Node>, base_type: P<Type>, assignment_type: P<Type>) {
+    validate_tuple_assignment(state, node, base_type, assignment_type);
     if has_call_signatures(state, base_type) && has_call_signatures(state, assignment_type) {
         let assignment_is_method = is_method_from_type(state, node, assignment_type);
         if is_method_from_type(state, node, base_type) != assignment_is_method {
@@ -77,15 +87,30 @@ fn validate_types(state: &mut TransformState<'_>, node: P<Node>, base_type: P<Ty
 
 /// `validateMethodExpression`: a function value used where the other calling convention is expected.
 pub fn validate_method_expression(state: &mut TransformState<'_>, node: P<Node>, t: P<Type>) {
-    let Some(parent) = skip_upwards(node).parent() else { return };
+    let outer = skip_upwards(node);
+    let Some(parent) = outer.parent() else { return };
     // object literal members are checked together with their contextual property types
     if matches!(parent.kind(), Kind::PropertyAssignment | Kind::ShorthandPropertyAssignment)
-        || !has_call_signatures(state, t)
+        || !(has_call_signatures(state, t) || has_construct_signatures(state, t))
     {
         return;
     }
 
     let contextual_type = state.checker.get_contextual_type_exported(node, ContextFlags::None);
+    if contextual_type.is_none() && outer == node {
+        // inference can silently widen a multiple-return callback to an ordinary callback
+        if parent.kind() == Kind::ConditionalExpression && parent.as_conditional_expression().condition != node {
+            let widened = state.get_type(parent);
+            validate_tuple_assignment(state, node, t, widened);
+        } else if parent.kind() == Kind::ArrayLiteralExpression {
+            let array = state.get_type(parent);
+            if !array.is_tuple_type()
+                && let Some(element) = state.checker.get_number_index_type(array)
+            {
+                validate_tuple_assignment(state, node, t, element);
+            }
+        }
+    }
     if let Some(contextual_type) = contextual_type
         && contextual_type != t
     {

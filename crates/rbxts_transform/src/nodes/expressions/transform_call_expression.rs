@@ -21,6 +21,7 @@ use crate::util::evaluation::effects::{
 };
 use crate::util::is_method::{is_method, is_method_from_type};
 use crate::util::types::{get_first_defined_symbol, is_possibly_type, is_possibly_undefined, is_roblox_type};
+use crate::util::validate_lua_tuple::get_validated_signature;
 use crate::util::validate_not_any::validate_not_any_type;
 use crate::util::wrap_return_if_lua_tuple::wrap_return_if_lua_tuple;
 use rbxts_plugin::{AccessPosition, text_literal};
@@ -62,6 +63,7 @@ pub fn transform_call_expression_inner(
     validate_not_any_type(state, callee);
 
     if callee.kind() == Kind::SuperKeyword {
+        get_validated_signature(state, node);
         let mut args = vec![globals::self_()];
         args.extend(ensure_transform_order(state, prereqs, node.arguments()));
         return create::call(create::property(convert_to_indexable_expression(expression), "constructor"), args);
