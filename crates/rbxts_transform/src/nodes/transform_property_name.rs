@@ -7,7 +7,7 @@ use tsrs_core::P;
 use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_expression::transform_expression;
-use crate::nodes::expressions::transform_string_literal::transform_string_literal;
+use crate::nodes::expressions::transform_string_literal::quoted_literal;
 
 /// `transformPropertyName`: `{ a: value }` gives the key `"a"`; computed and literal names are transformed.
 pub fn transform_property_name(state: &mut TransformState<'_>, prereqs: &mut Prereqs, name: P<Node>) -> Expr {
@@ -23,5 +23,5 @@ pub fn transform_property_name(state: &mut TransformState<'_>, prereqs: &mut Pre
 /// `transformPropertyName` for the names of export and import specifiers (an identifier or a string literal), which
 /// need no transform state.
 pub fn property_name_key(name: P<Node>) -> Expr {
-    if name.kind() == Kind::StringLiteral { transform_string_literal(name) } else { create::string(name.text()) }
+    if name.kind() == Kind::StringLiteral { quoted_literal(name) } else { create::string(name.text()) }
 }

@@ -14,10 +14,10 @@ use crate::nodes::transform_optional_chain::transform_optional_chain;
 use crate::plugins::backend::keyed_access;
 use crate::util::add_one_if_array_type::add_one_if_array_type;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
-use crate::util::ensure_transform_order::ensure_transform_order;
+use crate::util::ensure_transform_order::{ensure_transform_order, transform_arguments};
 use crate::util::evaluation::builtins::{is_stable_builtin_member, try_mark_builtin_member, try_mark_pure_constructor};
 use crate::util::evaluation::effects::{
-    effects_commute, get_effects, get_effects_of_statements, is_late_read, join_effects,
+    add_effects, effects_commute, get_effects, get_effects_of_statements, is_late_read, join_effects,
 };
 use crate::util::is_method::{is_method, is_method_from_type};
 use crate::util::types::{get_first_defined_symbol, is_possibly_type, is_possibly_undefined, is_roblox_type};
@@ -76,7 +76,7 @@ pub fn transform_call_expression_inner(
     }
 
     let mut args_prereqs = Prereqs::new();
-    let mut args = ensure_transform_order(state, &mut args_prereqs, node_arguments);
+    let mut args = transform_arguments(state, &mut args_prereqs, node_arguments);
     fix_void_arguments_for_roblox_functions(state, exp_type, &mut args, node_arguments);
 
     if !effects_commute(&get_effects(&expression), &get_effects_of_statements(&args_prereqs.statements)) {
@@ -137,8 +137,14 @@ pub(crate) fn create_ordered_property_call(
         && rbxts_luau::is_valid_identifier(name)
         && (stable_method || (!capture_callee && matches!(key, PropertyKey::Name(_))))
     {
-        // a stable method lookup can stay inline even when its receiver needs a snapshot
-        if stable_method && !effects_commute(&get_effects(&base), &prereq_effects) {
+        // NAMECALL can read the receiver register after the inline arguments
+        let mut later = prereq_effects;
+        if is_late_read(&base) {
+            for arg in &args {
+                add_effects(&mut later, &get_effects(arg));
+            }
+        }
+        if !effects_commute(&get_effects(&base), &later) {
             base = prereqs.push_to_var(base, "self");
         }
         prereqs.push_list(prereq_statements);
@@ -188,15 +194,7 @@ pub fn transform_property_call_expression_inner(
             Some(key) => keyed_access(base_expression, &key),
             None => create::property(convert_to_indexable_expression(base_expression), callee_name),
         };
-        let args = ensure_transform_order(state, prereqs, node.arguments());
-        let args = if is_method(state, expression) {
-            let mut with_self = vec![globals::self_()];
-            with_self.extend(args);
-            with_self
-        } else {
-            args
-        };
-        return create::call(callee_exp, args);
+        return transform_super_member_call(state, prereqs, node, expression, callee_exp);
     }
 
     let callee_type = state.get_type(callee);
@@ -215,7 +213,7 @@ pub fn transform_property_call_expression_inner(
     }
 
     let mut args_prereqs = Prereqs::new();
-    let mut args = ensure_transform_order(state, &mut args_prereqs, node_arguments);
+    let mut args = transform_arguments(state, &mut args_prereqs, node_arguments);
     fix_void_arguments_for_roblox_functions(state, exp_type, &mut args, node_arguments);
 
     let method = is_method(state, expression);
@@ -240,15 +238,67 @@ pub fn transform_property_call_expression_inner(
     wrap_return_if_lua_tuple(state, node, exp)
 }
 
+/// `super.m(args)` and `super[m](args)` once the callee is read.
+fn transform_super_member_call(
+    state: &mut TransformState<'_>,
+    prereqs: &mut Prereqs,
+    node: P<Node>,
+    expression: P<Node>,
+    callee: Expr,
+) -> Expr {
+    let mut args = ensure_transform_order(state, prereqs, node.arguments());
+    if is_method(state, expression) {
+        args.insert(0, globals::self_());
+    }
+    wrap_return_if_lua_tuple(state, node, create::call(callee, args))
+}
+
+/// `transformElementCallAccess`: the receiver and key of `a[b](…)`. The receiver is captured where evaluating the
+/// key could change it.
+pub(crate) fn transform_element_call_access(
+    state: &mut TransformState<'_>,
+    prereqs: &mut Prereqs,
+    expression: P<Node>,
+    mut base_expression: Expr,
+) -> (Expr, PropertyKey) {
+    let access = expression.as_element_access_expression();
+    // rbxts-rs: a plugin's `property_key` (docs/design.md §11.5)
+    let rewritten = crate::plugins::dispatch::rewritten_key(state, expression, AccessPosition::Callee);
+    let mut key_prereqs = Prereqs::new();
+    let argument_exp = match &rewritten {
+        Some(key) => {
+            // a computed argument is still evaluated, after the receiver
+            key_prereqs.push_list(crate::plugins::dispatch::replaced_key_statements(state, expression));
+            text_literal(key)
+        }
+        None => transform_expression(state, &mut key_prereqs, access.argument_expression),
+    };
+    let mut later = get_effects_of_statements(&key_prereqs.statements);
+    if is_late_read(&base_expression) {
+        add_effects(&mut later, &get_effects(&argument_exp));
+    }
+    if !effects_commute(&get_effects(&base_expression), &later) {
+        base_expression = prereqs.push_to_var(base_expression, "exp");
+    }
+    prereqs.push_list(key_prereqs.statements);
+    let key = match rewritten {
+        Some(key) => crate::plugins::dispatch::rewritten_callee_key(state, expression, &key),
+        None => {
+            let receiver_type = state.get_type(access.expression);
+            let receiver_type = state.checker.get_non_optional_type(receiver_type);
+            PropertyKey::Index(add_one_if_array_type(state, receiver_type, argument_exp))
+        }
+    };
+    (base_expression, key)
+}
+
 /// `transformElementCallExpressionInner`: `a[b](args)` once `a` is transformed.
-#[allow(clippy::too_many_arguments)]
 pub fn transform_element_call_expression_inner(
     state: &mut TransformState<'_>,
     prereqs: &mut Prereqs,
     node: P<Node>,
     expression: P<Node>,
-    mut base_expression: Expr,
-    argument_expression: P<Node>,
+    base_expression: Expr,
     node_arguments: &[P<Node>],
 ) -> Expr {
     let access = expression.as_element_access_expression();
@@ -274,15 +324,7 @@ pub fn transform_element_call_expression_inner(
                 create::computed_index(convert_to_indexable_expression(base_expression), index)
             }
         };
-        let args = ensure_transform_order(state, prereqs, node.arguments());
-        let args = if is_method(state, expression) {
-            let mut with_self = vec![globals::self_()];
-            with_self.extend(args);
-            with_self
-        } else {
-            args
-        };
-        return create::call(callee_exp, args);
+        return transform_super_member_call(state, prereqs, node, expression, callee_exp);
     }
 
     let callee_type = state.get_type(callee);
@@ -300,36 +342,10 @@ pub fn transform_element_call_expression_inner(
         );
     }
 
-    // rbxts-rs: a plugin's `property_key` (docs/design.md §11.5)
-    let rewritten = crate::plugins::dispatch::rewritten_key(state, expression, AccessPosition::Callee);
-    let mut key_prereqs = Prereqs::new();
-    let argument_exp = match &rewritten {
-        Some(key) => {
-            // a computed argument is still evaluated, after the receiver
-            key_prereqs.push_list(crate::plugins::dispatch::replaced_key_statements(state, expression));
-            text_literal(key)
-        }
-        None => transform_expression(state, &mut key_prereqs, argument_expression),
-    };
-    let later = join_effects(
-        get_effects_of_statements(&key_prereqs.statements),
-        &(if is_late_read(&base_expression) { get_effects(&argument_exp) } else { rbxts_luau::Effects::none() }),
-    );
-    if !effects_commute(&get_effects(&base_expression), &later) {
-        base_expression = prereqs.push_to_var(base_expression, "exp");
-    }
-    prereqs.push_list(key_prereqs.statements);
+    let (base_expression, key) = transform_element_call_access(state, prereqs, expression, base_expression);
     let mut args_prereqs = Prereqs::new();
-    let mut args = ensure_transform_order(state, &mut args_prereqs, node_arguments);
+    let mut args = transform_arguments(state, &mut args_prereqs, node_arguments);
     fix_void_arguments_for_roblox_functions(state, exp_type, &mut args, node_arguments);
-    let key = match rewritten {
-        Some(key) => crate::plugins::dispatch::rewritten_callee_key(state, expression, &key),
-        None => {
-            let receiver_type = state.get_type(access.expression);
-            let receiver_type = state.checker.get_non_optional_type(receiver_type);
-            PropertyKey::Index(add_one_if_array_type(state, receiver_type, argument_exp))
-        }
-    };
     let method = is_method(state, expression);
     let exp = create_ordered_property_call(
         state,

@@ -6,3 +6,4 @@ pub mod transform_assignment_pattern_element;
 pub mod transform_binding_name;
 pub mod transform_object_assignment_pattern;
 pub mod transform_object_binding_pattern;
+pub mod transform_optimized_array_assignment_pattern;

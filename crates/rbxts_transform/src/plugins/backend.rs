@@ -29,7 +29,7 @@ use super::host::PluginHost;
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_call_expression::{
-    PropertyKey, create_ordered_property_call, fix_void_arguments_for_roblox_functions,
+    PropertyKey, create_ordered_property_call, fix_void_arguments_for_roblox_functions, transform_element_call_access,
 };
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::nodes::expressions::transform_super_keyword::transform_super_keyword;
@@ -38,11 +38,10 @@ use crate::nodes::statements::transform_expression_statement::{
 };
 use crate::nodes::transform_optional_chain::{ChainItem, transform_chain_item};
 use crate::shared::diagnostics::node_range;
-use crate::util::add_one_if_array_type::add_one_if_array_type;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::ensure_transform_order::ensure_transform_order_with;
 use crate::util::evaluation::effects::{
-    effects_commute, get_effects, get_effects_of_statements, is_late_read, join_effects,
+    effects_commute, get_effects, get_effects_of_statements, join_effects,
 };
 use crate::util::is_method::{is_method, is_method_from_type};
 use crate::util::traversal::{skip_downwards, skip_upwards};
@@ -1563,7 +1562,8 @@ fn lower_call(
                     prereqs.push_list(arg_prereqs.statements);
                     let key = dispatch::rewritten_key(state, access, AccessPosition::Callee);
                     let callee = keyed_access(base, key.as_deref().unwrap_or(name));
-                    Ok(create::call(callee, with_super_self(state, access, values)))
+                    let call = create::call(callee, with_super_self(state, access, values));
+                    Ok(wrap_return_if_lua_tuple(state, node, call))
                 }
                 CallShape::Element { access, argument } if super_access => {
                     let callee = match dispatch::rewritten_key(state, access, AccessPosition::Callee) {
@@ -1579,7 +1579,8 @@ fn lower_call(
                     };
                     let (values, _, arg_prereqs) = compile_slots(state, context, args, deferred)?;
                     prereqs.push_list(arg_prereqs.statements);
-                    Ok(create::call(callee, with_super_self(state, access, values)))
+                    let call = create::call(callee, with_super_self(state, access, values));
+                    Ok(wrap_return_if_lua_tuple(state, node, call))
                 }
                 CallShape::Super => {
                     let (values, _, arg_prereqs) = compile_slots(state, context, args, deferred)?;
@@ -1596,7 +1597,7 @@ fn lower_call(
                         base = prereqs.push_to_var(base, "class");
                     }
                     prereqs.push_list(arg_prereqs.statements);
-                    Ok(create::call(create::property(base, "new"), values))
+                    Ok(wrap_return_if_lua_tuple(state, node, create::call(create::property(base, "new"), values)))
                 }
                 CallShape::Call | CallShape::Decorator { .. } => {
                     let (mut values, nodes, arg_prereqs) = compile_slots(state, context, args, deferred)?;
@@ -1637,36 +1638,10 @@ fn lower_call(
                     );
                     Ok(wrap_return_if_lua_tuple(state, node, call))
                 }
-                CallShape::Element { access, argument } => {
-                    let rewritten = dispatch::rewritten_key(state, access, AccessPosition::Callee);
-                    let mut key_prereqs = Prereqs::new();
-                    let argument_value = match &rewritten {
-                        Some(key) => {
-                            // a computed argument is still evaluated, after the receiver
-                            key_prereqs.push_list(dispatch::replaced_key_statements(state, access));
-                            text_literal(key)
-                        }
-                        None => transform_expression(state, &mut key_prereqs, argument),
-                    };
-                    // as `transformElementCallExpressionInner`: a late-read base is captured before a key with effects
-                    let later = join_effects(
-                        get_effects_of_statements(&key_prereqs.statements),
-                        &(if is_late_read(&base) { get_effects(&argument_value) } else { Effects::none() }),
-                    );
-                    if !effects_commute(&get_effects(&base), &later) {
-                        base = prereqs.push_to_var(base, "exp");
-                    }
-                    prereqs.push_list(key_prereqs.statements);
+                CallShape::Element { access, .. } => {
+                    let (base, key) = transform_element_call_access(state, prereqs, access, base);
                     let (mut values, nodes, arg_prereqs) = compile_slots(state, context, args, deferred)?;
                     fix_void_slots(state, context, &mut values, &nodes);
-                    let key = match rewritten {
-                        Some(key) => dispatch::rewritten_callee_key(state, access, &key),
-                        None => {
-                            let receiver_type = state.get_type(access.as_element_access_expression().expression);
-                            let receiver_type = state.checker.get_non_optional_type(receiver_type);
-                            PropertyKey::Index(add_one_if_array_type(state, receiver_type, argument_value))
-                        }
-                    };
                     let method = is_method(state, access);
                     let call = create_ordered_property_call(
                         state,

@@ -59,6 +59,21 @@ impl<'r> Walker<'r> {
         }
     }
 
+    /// Visits an operand now, or later when its register is read by the consuming instruction.
+    fn operand<'e>(&mut self, operand: &'e Expr, delayed: &mut Vec<&'e Expr>, conditional: bool) {
+        if self.is_late_reference(operand) {
+            delayed.push(operand);
+        } else {
+            self.expr(operand, conditional);
+        }
+    }
+
+    fn delayed(&mut self, delayed: Vec<&Expr>, conditional: bool) {
+        for operand in delayed {
+            self.expr(operand, conditional);
+        }
+    }
+
     // field order differs from execution order when Luau reads a local's register directly; conditional uses must
     // still preserve eager argument evaluation
     fn visit(&mut self, node: LuauNode<'_>, conditional: bool) {
@@ -119,17 +134,22 @@ impl<'r> Walker<'r> {
                     self.expr(&n.index, conditional);
                 }
             }
+            // NAMECALL, FASTCALL and stores can read local registers after the other operands
             LuauNode::Expr(Expr::Call(n)) => {
+                let mut delayed = Vec::new();
                 self.expr(&n.expression, conditional);
                 for a in &n.args {
-                    self.expr(a, conditional);
+                    self.operand(a, &mut delayed, conditional);
                 }
+                self.delayed(delayed, conditional);
             }
             LuauNode::Expr(Expr::MethodCall(n)) => {
-                self.expr(&n.expression, conditional);
+                let mut delayed = Vec::new();
+                self.operand(&n.expression, &mut delayed, conditional);
                 for a in &n.args {
-                    self.expr(a, conditional);
+                    self.operand(a, &mut delayed, conditional);
                 }
+                self.delayed(delayed, conditional);
             }
             LuauNode::Stmt(Stmt::VariableDeclaration(n)) => {
                 assert!(n.left.len() == 1 && n.right.len() <= 1, "a macro declares one local at a time");
@@ -147,24 +167,14 @@ impl<'r> Walker<'r> {
                 let mut delayed: Vec<&Expr> = Vec::new();
                 if !target.is_any_identifier() {
                     let Expr::ComputedIndex(t) = target else { panic!("a macro assigns to identifiers or indexes") };
-                    if self.is_late_reference(&t.expression) {
-                        delayed.push(&t.expression);
-                    } else {
-                        self.expr(&t.expression, conditional);
-                    }
-                    if self.is_late_reference(&t.index) {
-                        delayed.push(&t.index);
-                    } else {
-                        self.expr(&t.index, conditional);
-                    }
+                    self.operand(&t.expression, &mut delayed, conditional);
+                    self.operand(&t.index, &mut delayed, conditional);
                 }
                 if n.operator != AssignmentOperator::Assign {
                     self.expr(target, conditional);
                 }
                 self.expr(&n.right[0], conditional);
-                for e in delayed {
-                    self.expr(e, conditional);
-                }
+                self.delayed(delayed, conditional);
             }
             LuauNode::Expr(Expr::If(n)) => {
                 self.expr(&n.condition, conditional);

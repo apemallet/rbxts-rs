@@ -5,15 +5,17 @@ use rbxts_luau::{Expr, create, globals};
 use tsrs_ast::{Kind, Node};
 use tsrs_core::P;
 
-use crate::classes::prereqs::{Prereqs, as_any_identifier};
+use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::shared::diagnostics::errors;
-use crate::util::get_add_iterable_to_array_builder::get_add_iterable_to_array_builder;
-use crate::util::types::{is_array_type, is_definitely_type};
+use crate::util::create_spread_loop::create_spread_loop;
+use crate::util::types::{is_array_type, is_definitely_type, is_lua_tuple_type};
 use crate::util::validate_not_any::validate_not_any_type;
+use crate::util::wrap_return_if_lua_tuple::get_tuple_call;
 
-/// `transformSpreadElement`: `unpack(array)`, collecting other iterables into an array first.
+/// `transformSpreadElement`: `unpack(array)`, collecting other iterables into an array first. A call that returns a
+/// `LuaTuple` passes its values on.
 pub fn transform_spread_element(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node>) -> Expr {
     let expression_node = node.expression().expect("a spread element has an expression");
     validate_not_any_type(state, expression_node);
@@ -31,20 +33,20 @@ pub fn transform_spread_element(state: &mut TransformState<'_>, prereqs: &mut Pr
     let expression = transform_expression(state, prereqs, expression_node);
 
     let t = state.get_type(expression_node);
+    let expression = if is_lua_tuple_type(state, t) {
+        match get_tuple_call(expression) {
+            Ok(call) => return call,
+            Err(expression) => expression,
+        }
+    } else {
+        expression
+    };
     if is_definitely_type(state, t, &[&is_array_type]) {
         create::call(globals::unpack(), vec![expression])
     } else {
-        let add_iterable_to_array_builder = get_add_iterable_to_array_builder(state, expression_node, t);
         let array_id = prereqs.push_to_var(create::array(Vec::new()), "array");
         let length_id = prereqs.push_to_var(create::number(0.0), "length");
-        let statements = add_iterable_to_array_builder.build(
-            prereqs,
-            expression,
-            &as_any_identifier(array_id.clone()),
-            &as_any_identifier(length_id),
-            0,
-            false,
-        );
+        let statements = create_spread_loop(state, prereqs, expression_node, expression, &array_id, &length_id);
         prereqs.push_list(statements);
         create::call(globals::unpack(), vec![array_id])
     }

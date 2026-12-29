@@ -4,6 +4,7 @@ use rbxts_luau::Expr;
 use tsrs_ast::{Kind, Node};
 use tsrs_core::P;
 
+use crate::nodes::jsx::transform_jsx::transform_jsx;
 use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::shared::diagnostics::errors;
@@ -21,10 +22,7 @@ use super::transform_delete_expression::transform_delete_expression;
 use super::transform_element_access_expression::transform_element_access_expression;
 use super::transform_function_expression::transform_function_expression;
 use super::transform_identifier::transform_identifier;
-use super::transform_jsx_element::transform_jsx_element;
 use super::transform_jsx_expression::transform_jsx_expression;
-use super::transform_jsx_fragment::transform_jsx_fragment;
-use super::transform_jsx_self_closing_element::transform_jsx_self_closing_element;
 use super::transform_new_expression::transform_new_expression;
 use super::transform_no_substitution_template_literal::transform_no_substitution_template_literal;
 use super::transform_numeric_literal::transform_numeric_literal;
@@ -98,10 +96,8 @@ pub fn transform_expression(state: &mut TransformState<'_>, prereqs: &mut Prereq
         Kind::FalseKeyword => Expr::False,
         Kind::TrueKeyword => Expr::True,
         Kind::Identifier => transform_identifier(state, node),
-        Kind::JsxElement => transform_jsx_element(state, prereqs, node),
+        Kind::JsxElement | Kind::JsxFragment | Kind::JsxSelfClosingElement => transform_jsx(state, prereqs, node),
         Kind::JsxExpression => transform_jsx_expression(state, prereqs, node),
-        Kind::JsxFragment => transform_jsx_fragment(state, prereqs, node),
-        Kind::JsxSelfClosingElement => transform_jsx_self_closing_element(state, prereqs, node),
         Kind::NewExpression => transform_new_expression(state, prereqs, node),
         Kind::NoSubstitutionTemplateLiteral => transform_no_substitution_template_literal(node),
         Kind::NumericLiteral => transform_numeric_literal(state, node),
@@ -112,7 +108,7 @@ pub fn transform_expression(state: &mut TransformState<'_>, prereqs: &mut Prereq
         Kind::PrefixUnaryExpression => transform_prefix_unary_expression(state, prereqs, node),
         Kind::PropertyAccessExpression => transform_property_access_expression(state, prereqs, node),
         Kind::SpreadElement => transform_spread_element(state, prereqs, node),
-        Kind::StringLiteral => transform_string_literal(node),
+        Kind::StringLiteral => transform_string_literal(state, node),
         Kind::SuperKeyword => transform_super_keyword(),
         Kind::TaggedTemplateExpression => transform_tagged_template_expression(state, prereqs, node),
         Kind::TemplateExpression => transform_template_expression(state, prereqs, node),

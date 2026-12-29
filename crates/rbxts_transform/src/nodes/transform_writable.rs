@@ -1,5 +1,6 @@
 //! `nodes/transformWritable.ts`: assignment targets.
 
+use rbxts_luau::evaluation::node::LuauNode;
 use rbxts_luau::{Effects, Expr, create};
 use tsrs_ast::{Kind, Node};
 use tsrs_core::P;
@@ -13,7 +14,8 @@ use crate::util::add_one_if_array_type::add_one_if_array_type;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::ensure_transform_order::ensure_transform_order;
 use crate::util::evaluation::effects::{
-    effects_commute, get_effects, get_effects_of_statements, is_late_read, join_effects,
+    add_effects, effects_commute, get_effects, get_effects_of_statements, get_intrinsic_effects, is_late_read,
+    join_effects,
 };
 use crate::util::traversal::skip_downwards;
 
@@ -99,24 +101,39 @@ pub struct WritableAssignment {
 }
 
 /// `transformWritableAssignment`: the target, then the value; the target is captured where the value's evaluation
-/// could change it.
+/// could change it, or, with `repeated`, wherever evaluating it twice would show.
 pub fn transform_writable_assignment(
     state: &mut TransformState<'_>,
     prereqs: &mut Prereqs,
     write_node: P<Node>,
     value_node: P<Node>,
-    read_after_write: bool,
+    repeated: bool,
     read_before_write: bool,
 ) -> WritableAssignment {
-    let writable = transform_writable_expression(state, prereqs, write_node, read_after_write);
+    let writable = transform_writable_expression(state, prereqs, write_node, false);
     let mut value_prereqs = Prereqs::new();
     let value = transform_expression(state, &mut value_prereqs, value_node);
     let prereq_effects = get_effects_of_statements(&value_prereqs.statements);
     let value_effects = get_effects(&value);
-    let effects = join_effects(prereq_effects.clone(), &value_effects);
-    let writable = capture_writable_assignment_target(prereqs, writable, &prereq_effects, &value_effects);
-    // the assignment target and its old value may need separate snapshots
-    let (readable, readable_is_writable) = if read_before_write && !effects_commute(&get_effects(&writable), &effects) {
+
+    // Luau reads a member before an inline right-hand side, but can read a local at the operator instruction
+    let read_effects =
+        if read_before_write { get_intrinsic_effects(LuauNode::Expr(&writable)) } else { Effects::none() };
+    let capture_read = if writable.is_any_identifier() {
+        !effects_commute(&read_effects, &join_effects(prereq_effects.clone(), &value_effects))
+    } else {
+        !effects_commute(&read_effects, &prereq_effects)
+    };
+
+    // a member read can itself rebind the receiver or key through __index
+    let writable = capture_writable_assignment_target(
+        prereqs,
+        writable,
+        &prereq_effects,
+        &join_effects(read_effects, &value_effects),
+        repeated || capture_read,
+    );
+    let (readable, readable_is_writable) = if capture_read {
         (prereqs.push_to_var(writable.clone(), "readable"), false)
     } else {
         (writable.clone(), true)
@@ -132,37 +149,36 @@ pub fn capture_writable_assignment_target(
     writable: Expr,
     prereq_effects: &Effects,
     value_effects: &Effects,
+    repeated: bool,
 ) -> Expr {
-    let intervening = |expression: &Expr| {
-        join_effects(
-            prereq_effects.clone(),
-            &(if is_late_read(expression) { value_effects.clone() } else { Effects::none() }),
-        )
+    let needs_capture = |expression: &Expr, extra: Option<&Effects>| {
+        if repeated && !expression.is_simple() {
+            return true;
+        }
+        let mut intervening = prereq_effects.clone();
+        if is_late_read(expression) {
+            add_effects(&mut intervening, value_effects);
+        }
+        if let Some(extra) = extra {
+            add_effects(&mut intervening, extra);
+        }
+        !effects_commute(&get_effects(expression), &intervening)
     };
     match writable {
         Expr::PropertyAccess(access) => {
             let access = *access;
             let base = access.expression;
-            let base_effects = intervening(&base);
-            let stable_base = if !effects_commute(&get_effects(&base), &base_effects) {
-                prereqs.push_to_var(base, "exp")
-            } else {
-                base
-            };
+            let stable_base = if needs_capture(&base, None) { prereqs.push_to_var(base, "exp") } else { base };
             create::property(stable_base, access.name)
         }
         Expr::ComputedIndex(access) => {
             let access = *access;
             let base = access.expression;
             let index = access.index;
-            let capture_index = !effects_commute(&get_effects(&index), &intervening(&index));
-            let base_effects =
-                if capture_index { join_effects(intervening(&base), &get_effects(&index)) } else { intervening(&base) };
-            let stable_base = if !effects_commute(&get_effects(&base), &base_effects) {
-                prereqs.push_to_var(base, "exp")
-            } else {
-                base
-            };
+            let index_effects = needs_capture(&index, None).then(|| get_effects(&index));
+            let capture_index = index_effects.is_some();
+            let capture_base = needs_capture(&base, index_effects.as_ref());
+            let stable_base = if capture_base { prereqs.push_to_var(base, "exp") } else { base };
             let index = if capture_index { prereqs.push_to_var(index, "index") } else { index };
             create::computed_index(stable_base, index)
         }

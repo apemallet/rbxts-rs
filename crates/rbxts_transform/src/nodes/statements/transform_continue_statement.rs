@@ -38,7 +38,13 @@ pub fn create_continue(state: &mut TransformState<'_>, node: P<Node>) -> Vec<Stm
                 create::break_stmt(),
             ]
         }
-        _ => vec![create::continue_stmt()],
+        target => {
+            // `createContinueStatements`: the loop's finalizers come first
+            let mut statements =
+                target.and_then(|target| state.loop_finalizers.get(&target)).cloned().unwrap_or_default();
+            statements.push(create::continue_stmt());
+            statements
+        }
     }
 }
 

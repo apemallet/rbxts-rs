@@ -7,10 +7,10 @@ use tsrs_core::P;
 
 use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
-use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::create_string_from_literal::create_string_from_value;
 use crate::util::ensure_transform_order::ensure_transform_order;
+use crate::util::wrap_return_if_lua_tuple::wrap_return_if_lua_tuple;
 
 /// The cooked string of a template part, as JavaScript gives it to the tag.
 ///
@@ -33,22 +33,22 @@ pub fn transform_tagged_template_expression(
     node: P<Node>,
 ) -> Expr {
     let tagged = node.as_tagged_template_expression();
-    let tag_exp = transform_expression(state, prereqs, tagged.tag);
     let template = tagged.template;
-
+    let mut nodes = vec![tagged.tag];
+    let mut strings = Vec::new();
     if template.kind() == Kind::TemplateExpression {
         let template = template.as_template_expression();
-        let spans = template.template_spans.nodes();
-        let mut strings = vec![cooked_string(template.head)];
-        strings.extend(spans.iter().map(|span| cooked_string(span.as_template_span().literal)));
-
-        let expressions: Vec<P<Node>> = spans.iter().map(|span| span.as_template_span().expression).collect();
-        let expressions = ensure_transform_order(state, prereqs, &expressions);
-
-        let mut args = vec![create::array(strings)];
-        args.extend(expressions);
-        create::call(convert_to_indexable_expression(tag_exp), args)
+        strings.push(cooked_string(template.head));
+        for span in template.template_spans.nodes() {
+            let span = span.as_template_span();
+            strings.push(cooked_string(span.literal));
+            nodes.push(span.expression);
+        }
     } else {
-        create::call(convert_to_indexable_expression(tag_exp), vec![create::array(vec![cooked_string(template)])])
+        strings.push(cooked_string(template));
     }
+
+    let mut args = ensure_transform_order(state, prereqs, &nodes);
+    let tag = std::mem::replace(&mut args[0], create::array(strings));
+    wrap_return_if_lua_tuple(state, node, create::call(convert_to_indexable_expression(tag), args))
 }

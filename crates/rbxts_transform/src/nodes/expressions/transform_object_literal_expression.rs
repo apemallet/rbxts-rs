@@ -48,40 +48,44 @@ fn transform_property_assignment(
     assign_to_map_pointer(prereqs, ptr, left, right);
 }
 
-/// `transformSpreadAssignment`: `...expression`, cloned when it starts the object, else copied key by key.
-fn transform_spread_assignment(
+/// `transformSpreadAssignment`: `...expression` in an object literal or in JSX props, cloned when it starts them, else
+/// copied key by key. A JSX element's only prop comes back as the value itself.
+pub fn transform_spread_assignment(
     state: &mut TransformState<'_>,
     prereqs: &mut Prereqs,
     ptr: &mut MapPointer,
     property: P<Node>,
-) {
+) -> Option<Expr> {
+    let is_jsx = property.kind() == Kind::JsxSpreadAttribute;
     let expression = property.expression().expect("a spread assignment has an expression");
-    let expression_type = state.get_type(expression);
-    let exp_type = state.checker.get_non_optional_type(expression_type);
-    if let Some(symbol) = get_first_defined_symbol(state, exp_type)
+    let t = state.get_type(expression);
+    let non_optional_type = state.checker.get_non_optional_type(t);
+    if let Some(symbol) = get_first_defined_symbol(state, non_optional_type)
         && state.macro_manager.is_macro_only_class(symbol)
     {
         state.add_diagnostic(errors::no_macro_object_spread(property));
     }
 
-    let t = state.get_type(expression);
     let definitely_object = is_definitely_type(state, t, &[&is_object_type]);
 
     if definitely_object && matches!(&ptr.value, Expr::Map(fields) if fields.is_empty()) {
         let spread = transform_expression(state, prereqs, expression);
-        ptr.value = prereqs.push_to_var(create::call(globals::table::clone(), vec![spread]), &ptr.name);
+        let clone = create::call(globals::table::clone(), vec![spread]);
         // explicitly remove the metatable, because things like classes can be spread
-        prereqs.push(create::call_statement(create::call(
-            globals::setmetatable(),
-            vec![ptr.value.clone(), create::nil()],
-        )));
-        return;
+        let without_metatable = |table: Expr| create::call(globals::setmetatable(), vec![table, create::nil()]);
+        // a single JSX spread needs no further writes to the cloned props
+        if is_jsx && property.parent().is_some_and(|attributes| attributes.properties().len() == 1) {
+            return Some(without_metatable(clone));
+        }
+        ptr.value = prereqs.push_to_var(clone, &ptr.name);
+        prereqs.push(create::call_statement(without_metatable(ptr.value.clone())));
+        return None;
     }
 
     disable_map_inline(prereqs, ptr);
     let mut spread_exp = transform_expression(state, prereqs, expression);
     if !definitely_object {
-        spread_exp = prereqs.push_to_var_if_complex(spread_exp, "spread");
+        spread_exp = prereqs.push_to_var_if_complex(spread_exp, if is_jsx { "attribute" } else { "spread" });
     }
 
     let key_id = temp_id("k");
@@ -102,6 +106,7 @@ fn transform_spread_assignment(
     }
 
     prereqs.push(statement);
+    None
 }
 
 /// `transformObjectLiteralExpression`: an inline map for as long as no member needs statements first, then a
@@ -229,7 +234,9 @@ pub fn transform_object_literal_ordered(
                 let name = property.name().expect("a shorthand property assignment has a name");
                 transform_property_assignment(state, prereqs, &mut ptr, name, name, edit, &mut build);
             }
-            Kind::SpreadAssignment => transform_spread_assignment(state, prereqs, &mut ptr, property),
+            Kind::SpreadAssignment => {
+                transform_spread_assignment(state, prereqs, &mut ptr, property);
+            }
             Kind::MethodDeclaration => {
                 let statements = transform_method_declaration(state, prereqs, property, &mut ptr);
                 prereqs.push_list(statements);

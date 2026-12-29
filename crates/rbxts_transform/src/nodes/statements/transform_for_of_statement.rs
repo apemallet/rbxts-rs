@@ -1,7 +1,9 @@
-//! `nodes/statements/transformForOfStatement.ts`: `for (x of iterable)` as a generic `for` loop, with one builder per
-//! kind of iterable, and `for (i of $range(a, b))` as a numeric `for` loop.
+//! `nodes/statements/transformForOfStatement.ts`: `for (x of iterable)` as a generic `for` loop, bound by the kind of
+//! iterable, and `for (i of $range(a, b))` as a numeric `for` loop.
 
-use rbxts_luau::{AnyIdentifier, AssignmentOperator, BinaryOperator, ElseBody, Expr, Stmt, create, globals};
+use rbxts_luau::{
+    AnyIdentifier, AssignmentOperator, BinaryOperator, Expr, Stmt, TemporaryIdentifier, create, globals,
+};
 use tsrs_ast::{Kind, Node};
 use tsrs_checker::{ElementFlags, SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
@@ -10,6 +12,8 @@ use crate::classes::macro_manager::symbol_names;
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
 use crate::nodes::binding::transform_array_assignment_pattern::transform_array_assignment_pattern;
+use crate::nodes::binding::transform_array_binding_pattern::is_omitted_binding_element;
+use crate::nodes::binding::transform_assignment_pattern_element::transform_assignment_pattern_target;
 use crate::nodes::binding::transform_binding_name::transform_binding_name;
 use crate::nodes::binding::transform_object_assignment_pattern::transform_object_assignment_pattern;
 use crate::nodes::expressions::transform_expression::transform_expression;
@@ -18,29 +22,21 @@ use crate::nodes::transform_statement_list::transform_body;
 use crate::nodes::transform_writable::transform_writable_expression;
 use crate::plugins::live::LiveFrame;
 use crate::shared::diagnostics::errors;
+use crate::util::create_spread_loop::add_unsupported_iteration_diagnostic;
 use crate::util::array_binding_pattern_contains_hoists::array_like_expression_contains_spread;
+use crate::util::break_if::break_if;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
+use crate::util::create_hoist_declaration::create_hoist_declaration;
 use crate::util::ensure_transform_order::ensure_transform_order;
 use crate::util::get_literal_number_value::get_literal_number_value;
 use crate::util::symbols::validate_identifier;
 use crate::util::traversal::skip_downwards;
 use crate::util::types::{
     get_first_defined_symbol, is_array_type, is_definitely_type, is_generator_type,
-    is_iterable_function_lua_tuple_type, is_iterable_function_type, is_iterable_type, is_map_type, is_set_type,
+    is_iterable_function_lua_tuple_type, is_iterable_function_type, is_map_type, is_set_type,
     is_shared_table_type, is_string_type,
 };
 use crate::util::value_to_id_str::value_to_id_str;
-
-/// `makeForLoopBuilder`: `for ids in expression do initializers; statements end`.
-fn make_for_loop(
-    ids: Vec<AnyIdentifier>,
-    expression: Expr,
-    initializers: Vec<Stmt>,
-    mut statements: Vec<Stmt>,
-) -> Vec<Stmt> {
-    statements.splice(0..0, initializers);
-    vec![create::for_in(ids, expression, statements)]
-}
 
 fn is_variable_declaration_list(node: P<Node>) -> bool {
     node.kind() == Kind::VariableDeclarationList
@@ -51,36 +47,29 @@ fn first_declaration_name(initializer: P<Node>) -> P<Node> {
     initializer.as_variable_declaration_list().declarations.nodes()[0].as_variable_declaration().name
 }
 
-/// `transformForInitializerExpressionDirect`: assigns `value` straight to an expression initializer
-/// (`for (x of …)`), without a temporary for the loop value.
-fn transform_for_initializer_expression_direct(
+/// `transformForInitializerExpression`: assigns `value` to an expression initializer (`for (x of …)`).
+fn transform_for_initializer_expression(
     state: &mut TransformState<'_>,
     initializer: P<Node>,
     initializers: &mut Vec<Stmt>,
     value: Expr,
 ) {
+    let mut prereqs = Prereqs::new();
     match initializer.kind() {
         Kind::ArrayLiteralExpression => {
-            let mut binding_prereqs = Prereqs::new();
-            let parent_id = binding_prereqs.push_to_var(value, "binding");
-            transform_array_assignment_pattern(state, &mut binding_prereqs, initializer, parent_id.clone());
-            initializers.extend(binding_prereqs.statements);
+            let parent_id = prereqs.push_to_var_if_non_id(value, "binding");
+            transform_array_assignment_pattern(state, &mut prereqs, initializer, parent_id);
         }
         Kind::ObjectLiteralExpression => {
-            let mut binding_prereqs = Prereqs::new();
-            let parent_id = binding_prereqs.push_to_var(value, "binding");
-            transform_object_assignment_pattern(state, &mut binding_prereqs, initializer, parent_id.clone());
-            initializers.extend(binding_prereqs.statements);
+            let parent_id = prereqs.push_to_var_if_non_id(value, "binding");
+            transform_object_assignment_pattern(state, &mut prereqs, initializer, parent_id);
         }
         _ => {
-            // rbxts-rs: fixes roblox-ts evaluating the target's prerequisites once, before the loop (see
-            // `transform_for_initializer`)
-            let mut target_prereqs = Prereqs::new();
-            let expression = transform_writable_expression(state, &mut target_prereqs, initializer, false);
-            initializers.extend(target_prereqs.statements);
-            initializers.push(create::assignment(expression, AssignmentOperator::Assign, value));
+            let expression = transform_writable_expression(state, &mut prereqs, initializer, false);
+            prereqs.push(create::assignment(expression, AssignmentOperator::Assign, value));
         }
     }
+    initializers.extend(prereqs.statements);
 }
 
 /// `transformForInitializer`: the identifier the loop value is bound to, with what binds it to the initializer pushed
@@ -90,411 +79,179 @@ fn transform_for_initializer(
     initializer: P<Node>,
     initializers: &mut Vec<Stmt>,
 ) -> AnyIdentifier {
-    match initializer.kind() {
-        Kind::VariableDeclarationList => {
-            transform_binding_name(state, first_declaration_name(initializer), initializers)
-        }
-        Kind::ArrayLiteralExpression => {
-            let parent_id = temp_id("binding");
-            let mut binding_prereqs = Prereqs::new();
-            let parent = Expr::TemporaryIdentifier(parent_id.clone());
-            transform_array_assignment_pattern(state, &mut binding_prereqs, initializer, parent);
-            initializers.extend(binding_prereqs.statements);
-            AnyIdentifier::Temporary(parent_id)
-        }
-        Kind::ObjectLiteralExpression => {
-            let parent_id = temp_id("binding");
-            let mut binding_prereqs = Prereqs::new();
-            let parent = Expr::TemporaryIdentifier(parent_id.clone());
-            transform_object_assignment_pattern(state, &mut binding_prereqs, initializer, parent);
-            initializers.extend(binding_prereqs.statements);
-            AnyIdentifier::Temporary(parent_id)
-        }
-        _ => {
-            let value_id = temp_id("v");
-            // rbxts-rs: fixes roblox-ts evaluating the target's prerequisites (`for (obj[k()] of …)` with `k()` captured,
-            // `list[i++]`) once, before the loop and before the iterable: JavaScript evaluates the target on every
-            // iteration, after taking the value
-            let mut target_prereqs = Prereqs::new();
-            let expression = transform_writable_expression(state, &mut target_prereqs, initializer, false);
-            initializers.extend(target_prereqs.statements);
-            initializers.push(create::assignment(
-                expression,
-                AssignmentOperator::Assign,
-                Expr::TemporaryIdentifier(value_id.clone()),
-            ));
-            AnyIdentifier::Temporary(value_id)
-        }
+    if is_variable_declaration_list(initializer) {
+        return transform_binding_name(state, first_declaration_name(initializer), initializers, None);
     }
+    let is_pattern = matches!(initializer.kind(), Kind::ArrayLiteralExpression | Kind::ObjectLiteralExpression);
+    let value_id = temp_id(if is_pattern { "binding" } else { "v" });
+    transform_for_initializer_expression(state, initializer, initializers, value_id.clone().into());
+    AnyIdentifier::Temporary(value_id)
 }
 
-/// `transformInLineArrayBindingPattern`: `for (const [a, b] of …)` binds the loop's values directly.
-fn transform_in_line_array_binding_pattern(
+/// The pattern a map or `LuaTuple` loop binds in line (`for (const [k, v] of …)`, `for ([k, v] of …)`): its elements
+/// are the loop variables.
+fn in_line_pattern(initializer: P<Node>) -> Option<P<Node>> {
+    let pattern =
+        if is_variable_declaration_list(initializer) { first_declaration_name(initializer) } else { initializer };
+    (matches!(pattern.kind(), Kind::ArrayBindingPattern | Kind::ArrayLiteralExpression)
+        && !array_like_expression_contains_spread(pattern))
+    .then_some(pattern)
+}
+
+/// `tryInlinePattern`: the loop variables of an [`in_line_pattern`].
+fn try_inline_pattern(
     state: &mut TransformState<'_>,
-    pattern: P<Node>,
-    ids: &mut Vec<AnyIdentifier>,
+    initializer: P<Node>,
     initializers: &mut Vec<Stmt>,
-) {
+) -> Option<Vec<AnyIdentifier>> {
+    let pattern = in_line_pattern(initializer)?;
+    let mut ids = Vec::new();
     for &element in pattern.elements() {
-        // rbxts-rs: TypeScript 7 parses an omitted element of a binding pattern as a binding element without a name
-        let name = if element.kind() == Kind::BindingElement { element.as_binding_element().name() } else { None };
-        let Some(name) = name else {
+        if is_omitted_binding_element(element) {
             ids.push(AnyIdentifier::Temporary(temp_id("")));
-            continue;
-        };
-        // rbxts-rs: fixes roblox-ts applying a nested pattern's default after destructuring the value
-        // (`for (const [k, [v] = [7]] of …)` indexed the nil value): the default comes first
-        let mut pattern_initializers = Vec::new();
-        let id = transform_binding_name(state, name, &mut pattern_initializers);
-        if let Some(initializer) = element.as_binding_element().initializer() {
-            let statement = transform_initializer(state, id.clone().into(), initializer);
-            initializers.push(statement);
+        } else if element.kind() == Kind::BindingElement {
+            let binding = element.as_binding_element();
+            let name = binding.name().expect("a binding element has a name");
+            ids.push(transform_binding_name(state, name, initializers, binding.initializer()));
+        } else {
+            let value = temp_id("binding");
+            let mut value_prereqs = Prereqs::new();
+            let mut element = skip_downwards(element);
+            if element.kind() == Kind::BinaryExpression {
+                let binary = element.as_binary_expression();
+                value_prereqs.push(transform_initializer(
+                    state,
+                    value.clone().into(),
+                    skip_downwards(binary.right()),
+                ));
+                element = skip_downwards(binary.left);
+            }
+
+            // the default can read the previous value or change the assignment target
+            let mut bindings = Prereqs::new();
+            transform_assignment_pattern_target(state, &mut bindings, element, value_prereqs, value.clone().into());
+            initializers.extend(bindings.statements);
+            ids.push(AnyIdentifier::Temporary(value));
         }
-        initializers.extend(pattern_initializers);
-        ids.push(id);
+    }
+    Some(ids)
+}
+
+/// The type of the tuple that each call of an `IterableFunction<LuaTuple<T>>` returns, when it has a fixed length.
+fn get_fixed_tuple(state: &mut TransformState<'_>, t: P<Type>) -> Option<P<Type>> {
+    // an alias may hide the LuaTuple type arguments and a bounded generic may have no fixed width
+    let signature = *state.checker.get_signatures_of_type_exported(t, SignatureKind::Call).first()?;
+    let result = state.checker.get_return_type_of_signature_exported(signature);
+    if !result.flags().intersects(TypeFlags::Intersection) {
+        return None;
+    }
+    let row = result.types().iter().copied().find(|&part| tsrs_checker::is_tuple_type_exported(part))?;
+    let tuple = row.target()?;
+    (!tuple.as_tuple_type().combined_flags().intersects(ElementFlags::Variable)).then_some(tuple)
+}
+
+/// `getFixedTupleIds`: one temporary per element, named after its label.
+fn get_fixed_tuple_ids(tuple: P<Type>) -> Vec<TemporaryIdentifier> {
+    let element_name = |declaration: Option<P<Node>>| {
+        let name = declaration?.name()?;
+        (name.kind() == Kind::Identifier && rbxts_luau::is_valid_identifier(name.text())).then(|| name.text())
+    };
+    tuple
+        .as_tuple_type()
+        .element_infos()
+        .iter()
+        .map(|info| temp_id(element_name(info.labeled_declaration()).unwrap_or("element")))
+        .collect()
+}
+
+/// `prependBindingHoists`: declares the pattern's names that a default uses before they are bound.
+fn prepend_binding_hoists(state: &mut TransformState<'_>, initializer: P<Node>, bindings: &mut Vec<Stmt>) {
+    if let Some(hoists) = create_hoist_declaration(state, initializer) {
+        bindings.insert(0, hoists);
     }
 }
 
-/// `transformInLineArrayAssignmentPattern`: `for ([a, b] of …)` assigns the loop's values directly.
-fn transform_in_line_array_assignment_pattern(
+/// `transformTupleWhileLoop`: calls the iterator itself, for tuples that a `for … in` loop cannot bind.
+fn transform_tuple_while_loop(
     state: &mut TransformState<'_>,
-    assignment_pattern: P<Node>,
-    ids: &mut Vec<AnyIdentifier>,
-    initializers: &mut Vec<Stmt>,
-) {
-    let mut binding_prereqs = Prereqs::new();
-    for &element in assignment_pattern.elements() {
-        if element.kind() == Kind::OmittedExpression {
-            ids.push(AnyIdentifier::Temporary(temp_id("")));
-            continue;
-        }
+    mut prereqs: Prereqs,
+    initializer: P<Node>,
+    expression: Expr,
+    statements: Vec<Stmt>,
+) -> Vec<Stmt> {
+    let name = value_to_id_str(&expression);
+    let iterator = prereqs.push_to_var(expression, if name.is_empty() { "iterFunc" } else { &name });
+    let mut bindings = Vec::new();
+    let value = transform_for_initializer(state, initializer, &mut bindings);
+    let first = create::computed_index(value.clone().into(), create::number(1.0));
 
-        let mut element = element;
-        let mut initializer = None;
-        if element.kind() == Kind::BinaryExpression {
-            let binary = element.as_binary_expression();
-            initializer = Some(skip_downwards(binary.right()));
-            element = skip_downwards(binary.left);
-        }
-
-        let value_id = temp_id("binding");
-        let value = Expr::TemporaryIdentifier(value_id.clone());
-        match element.kind() {
-            Kind::Identifier | Kind::ElementAccessExpression | Kind::PropertyAccessExpression => {
-                let id = transform_writable_expression(state, &mut binding_prereqs, element, initializer.is_some());
-                binding_prereqs.push(create::assignment(id.clone(), AssignmentOperator::Assign, value));
-                if let Some(initializer) = initializer {
-                    let statement = transform_initializer(state, id, initializer);
-                    binding_prereqs.push(statement);
-                }
-            }
-            Kind::ArrayLiteralExpression => {
-                if let Some(initializer) = initializer {
-                    let statement = transform_initializer(state, value.clone(), initializer);
-                    binding_prereqs.push(statement);
-                }
-                transform_array_assignment_pattern(state, &mut binding_prereqs, element, value.clone());
-            }
-            _ => {
-                assert!(element.kind() == Kind::ObjectLiteralExpression, "Expected object assignment pattern");
-                if let Some(initializer) = initializer {
-                    let statement = transform_initializer(state, value.clone(), initializer);
-                    binding_prereqs.push(statement);
-                }
-                transform_object_assignment_pattern(state, &mut binding_prereqs, element, value.clone());
-            }
-        }
-
-        ids.push(AnyIdentifier::Temporary(value_id));
-    }
-    initializers.extend(binding_prereqs.statements);
+    // a nil first return stops iteration before the assignment target or defaults run
+    let mut body = vec![
+        create::local(value, Some(create::array(vec![create::call(iterator, Vec::new())]))),
+        break_if(create::binary(first, BinaryOperator::Eq, Expr::Nil)),
+    ];
+    prepend_binding_hoists(state, initializer, &mut bindings);
+    body.extend(bindings);
+    body.extend(statements);
+    prereqs.push(create::while_stmt(create::bool(true), body));
+    prereqs.statements
 }
 
-/// `LoopBuilder`: how `getLoopBuilder` iterates a value of the expression's type.
-#[derive(Clone, Copy)]
-enum LoopBuilder {
+/// How a value of the expression's type is iterated.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoopKind {
     Array,
     Set,
     Map,
     String,
-    /// With the iterated expression's type.
-    IterableFunctionLuaTuple(P<Type>),
+    IterableFunctionLuaTuple,
     IterableFunction,
     Generator,
-    /// An unsupported type (already diagnosed): no loop.
-    None,
+    Unsupported,
 }
 
-/// `buildArrayLoop`: `for _, x in array do`
-fn build_array_loop(
-    state: &mut TransformState<'_>,
-    statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
-    let mut initializers = Vec::new();
-    let ids =
-        vec![AnyIdentifier::Temporary(temp_id("")), transform_for_initializer(state, initializer, &mut initializers)];
-    make_for_loop(ids, exp, initializers, statements)
-}
-
-/// `buildSetLoop`: `for x in set do`; also `buildIterableFunctionLoop`: `for x in iter do`.
-fn build_set_loop(state: &mut TransformState<'_>, statements: Vec<Stmt>, initializer: P<Node>, exp: Expr) -> Vec<Stmt> {
-    let mut initializers = Vec::new();
-    let ids = vec![transform_for_initializer(state, initializer, &mut initializers)];
-    make_for_loop(ids, exp, initializers, statements)
-}
-
-/// `buildMapLoop`: `for k, v in map do`, with `[k, v]` patterns bound in line.
-fn build_map_loop(state: &mut TransformState<'_>, statements: Vec<Stmt>, initializer: P<Node>, exp: Expr) -> Vec<Stmt> {
-    let mut ids = Vec::new();
-    let mut initializers = Vec::new();
-
-    if is_variable_declaration_list(initializer) {
-        let name = first_declaration_name(initializer);
-        if name.kind() == Kind::ArrayBindingPattern && !array_like_expression_contains_spread(name) {
-            transform_in_line_array_binding_pattern(state, name, &mut ids, &mut initializers);
-            return make_for_loop(ids, exp, initializers, statements);
-        }
-    } else if initializer.kind() == Kind::ArrayLiteralExpression && !array_like_expression_contains_spread(initializer)
-    {
-        transform_in_line_array_assignment_pattern(state, initializer, &mut ids, &mut initializers);
-        return make_for_loop(ids, exp, initializers, statements);
-    }
-
-    let key_id = temp_id("k");
-    let value_id = temp_id("v");
-    ids.push(AnyIdentifier::Temporary(key_id.clone()));
-    ids.push(AnyIdentifier::Temporary(value_id.clone()));
-    let pair = create::array(vec![Expr::TemporaryIdentifier(key_id), Expr::TemporaryIdentifier(value_id)]);
-
-    if is_variable_declaration_list(initializer) {
-        let mut binding_list = Vec::new();
-        let left = transform_for_initializer(state, initializer, &mut binding_list);
-        initializers.push(create::local(left, Some(pair)));
-        initializers.extend(binding_list);
-    } else {
-        transform_for_initializer_expression_direct(state, initializer, &mut initializers, pair);
-    }
-
-    make_for_loop(ids, exp, initializers, statements)
-}
-
-/// `buildStringLoop`: `for char in string.gmatch(s, utf8.charpattern) do`
-fn build_string_loop(
-    state: &mut TransformState<'_>,
-    statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
-    let mut initializers = Vec::new();
-    let ids = vec![transform_for_initializer(state, initializer, &mut initializers)];
-    let expression = create::call(globals::string::gmatch(), vec![exp, globals::utf8::charpattern()]);
-    make_for_loop(ids, expression, initializers, statements)
-}
-
-/// `makeIterableFunctionLuaTupleShorthand`: `for a, b in iter do` for a `[a, b]` pattern.
-fn make_iterable_function_lua_tuple_shorthand(
-    state: &mut TransformState<'_>,
-    array: P<Node>,
-    statements: Vec<Stmt>,
-    expression: Expr,
-) -> Vec<Stmt> {
-    let mut ids = Vec::new();
-    let mut initializers = Vec::new();
-    if array.kind() == Kind::ArrayBindingPattern {
-        transform_in_line_array_binding_pattern(state, array, &mut ids, &mut initializers);
-    } else {
-        transform_in_line_array_assignment_pattern(state, array, &mut ids, &mut initializers);
-    }
-    make_for_loop(ids, expression, initializers, statements)
-}
-
-/// The label of a tuple element, as a valid Luau name (`labeledElementDeclarations[i].name`).
-fn tuple_element_label(declaration: Option<P<Node>>) -> Option<&'static str> {
-    let name = declaration?.name()?;
-    if name.kind() != Kind::Identifier {
-        return None;
-    }
-    let text = name.text();
-    rbxts_luau::is_valid_identifier(text).then_some(text)
-}
-
-/// `buildIterableFunctionLuaTupleLoop`: `IterableFunction<LuaTuple<T>>`. A fixed-length tuple is bound element by
-/// element; otherwise the loop calls the function itself and stops on a nil first value.
-fn build_iterable_function_lua_tuple_loop(
-    state: &mut TransformState<'_>,
-    t: P<Type>,
-    prereqs: &mut Prereqs,
-    mut statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
-    if is_variable_declaration_list(initializer) {
-        // for (const [a, b] of iter())
-        let name = first_declaration_name(initializer);
-        if name.kind() == Kind::ArrayBindingPattern && !array_like_expression_contains_spread(name) {
-            return make_iterable_function_lua_tuple_shorthand(state, name, statements, exp);
-        }
-    } else if initializer.kind() == Kind::ArrayLiteralExpression && !array_like_expression_contains_spread(initializer)
-    {
-        // for ([a, b] of iter())
-        return make_iterable_function_lua_tuple_shorthand(state, initializer, statements, exp);
-    }
-
-    let mut iterator_return_ids = Vec::new();
-
-    // get call signature of IterableFunction<T> which is `(): T`
-    // and get return type of call signature which is `T`
-    let signature = state.checker.get_signatures_of_type_exported(t, SignatureKind::Call)[0];
-    let lua_tuple_type = state.checker.get_return_type_of_signature_exported(signature);
-    let alias_type_arguments = lua_tuple_type.alias().map(|a| a.type_arguments()).unwrap_or_default();
-    assert!(alias_type_arguments.len() == 1, "Incorrect LuaTuple<T> type arguments");
-    let tuple_arg_type = alias_type_arguments[0];
-    // if initializer is a variable declaration `for (const a of iter())`
-    // and LuaTuple has defined element amount, and no rest elements
-    // then use lua for-in loop, specifying all elements and putting them in table
-    let fixed_tuple =
-        if is_variable_declaration_list(initializer) && tsrs_checker::is_tuple_type_exported(tuple_arg_type) {
-            let tuple_type = tuple_arg_type.target().expect("a tuple type reference has a target").as_tuple_type();
-            (!tuple_type.combined_flags().intersects(ElementFlags::Variable)).then_some(tuple_type)
-        } else {
-            None
-        };
-
-    let Some(tuple_type) = fixed_tuple else {
-        let name = value_to_id_str(&exp);
-        let iter_func_id = prereqs.push_to_var(exp, if name.is_empty() { "iterFunc" } else { &name });
-        let mut loop_statements = Vec::new();
-
-        let mut initializer_statements = Vec::new();
-        let value_id = transform_for_initializer(state, initializer, &mut initializer_statements);
-        let value: Expr = value_id.clone().into();
-
-        loop_statements.push(create::local(value_id, Some(create::array(vec![create::call(iter_func_id, vec![])]))));
-
-        loop_statements.push(create::if_stmt(
-            // Luau stops an iterator when its first return is nil, regardless of later returns
-            create::binary(create::computed_index(value, create::number(1.0)), BinaryOperator::Eq, create::nil()),
-            vec![create::break_stmt()],
-            ElseBody::default(),
-        ));
-
-        loop_statements.extend(initializer_statements);
-        loop_statements.extend(statements);
-
-        return vec![create::while_stmt(create::bool(true), loop_statements)];
-    };
-
-    for info in tuple_type.element_infos() {
-        let name = tuple_element_label(info.labeled_declaration()).unwrap_or("element");
-        iterator_return_ids.push(temp_id(name));
-    }
-
-    let mut binding_initializers = Vec::new();
-    let tuple_id = transform_for_initializer(state, initializer, &mut binding_initializers);
-    statements.splice(0..0, binding_initializers);
-
-    let ids: Vec<AnyIdentifier> = iterator_return_ids.iter().cloned().map(AnyIdentifier::Temporary).collect();
-    let values = iterator_return_ids.into_iter().map(Expr::TemporaryIdentifier).collect();
-    let initializers = vec![create::local(tuple_id, Some(create::array(values)))];
-    make_for_loop(ids, exp, initializers, statements)
-}
-
-/// `buildGeneratorLoop`: `for result in gen.next do if result.done then break end …`
-fn build_generator_loop(
-    state: &mut TransformState<'_>,
-    statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
-    let loop_id = temp_id("result");
-    let ids = vec![AnyIdentifier::Temporary(loop_id.clone())];
-    let loop_value = Expr::TemporaryIdentifier(loop_id);
-    let mut initializers = Vec::new();
-
-    initializers.push(create::if_stmt(
-        create::property(loop_value.clone(), "done"),
-        vec![create::break_stmt()],
-        ElseBody::default(),
-    ));
-
-    if is_variable_declaration_list(initializer) {
-        let mut binding_list = Vec::new();
-        let left = transform_for_initializer(state, initializer, &mut binding_list);
-        initializers.push(create::local(left, Some(create::property(loop_value, "value"))));
-        initializers.extend(binding_list);
-    } else {
-        transform_for_initializer_expression_direct(
-            state,
-            initializer,
-            &mut initializers,
-            create::property(loop_value, "value"),
-        );
-    }
-
-    let expression = create::property(convert_to_indexable_expression(exp), "next");
-    make_for_loop(ids, expression, initializers, statements)
-}
-
-impl LoopBuilder {
-    fn build(
-        self,
-        state: &mut TransformState<'_>,
-        prereqs: &mut Prereqs,
-        statements: Vec<Stmt>,
-        initializer: P<Node>,
-        exp: Expr,
-    ) -> Vec<Stmt> {
-        match self {
-            LoopBuilder::Array => build_array_loop(state, statements, initializer, exp),
-            // `buildIterableFunctionLoop` is the same loop as `buildSetLoop`
-            LoopBuilder::Set | LoopBuilder::IterableFunction => build_set_loop(state, statements, initializer, exp),
-            LoopBuilder::Map => build_map_loop(state, statements, initializer, exp),
-            LoopBuilder::String => build_string_loop(state, statements, initializer, exp),
-            LoopBuilder::IterableFunctionLuaTuple(t) => {
-                build_iterable_function_lua_tuple_loop(state, t, prereqs, statements, initializer, exp)
-            }
-            LoopBuilder::Generator => build_generator_loop(state, statements, initializer, exp),
-            LoopBuilder::None => Vec::new(),
-        }
-    }
-}
-
-/// `getLoopBuilder`
-fn get_loop_builder(state: &mut TransformState<'_>, node: P<Node>, t: P<Type>) -> LoopBuilder {
-    let builder = loop_builder_of(state, t);
-    if matches!(builder, LoopBuilder::None) {
-        if is_definitely_type(state, t, &[&is_iterable_type]) {
-            state.add_diagnostic(errors::no_iterable_iteration(node));
-        } else if t.flags().intersects(TypeFlags::Union) {
-            state.add_diagnostic(errors::no_macro_union(node));
-        } else {
-            state.add_diagnostic(errors::no_unsupported_iteration(node));
-        }
-    }
-    builder
-}
-
-/// The loop builder for a value of type `t` (`getLoopBuilder` without its diagnostics); `None` when it reports one.
-fn loop_builder_of(state: &mut TransformState<'_>, t: P<Type>) -> LoopBuilder {
+fn loop_kind_of(state: &mut TransformState<'_>, t: P<Type>) -> LoopKind {
     if is_definitely_type(state, t, &[&is_array_type]) {
-        LoopBuilder::Array
+        LoopKind::Array
     } else if is_definitely_type(state, t, &[&is_set_type]) {
-        LoopBuilder::Set
+        LoopKind::Set
     } else if is_definitely_type(state, t, &[&is_map_type]) || is_definitely_type(state, t, &[&is_shared_table_type]) {
-        LoopBuilder::Map
+        LoopKind::Map
     } else if is_definitely_type(state, t, &[&is_string_type]) {
-        LoopBuilder::String
+        LoopKind::String
     } else if is_definitely_type(state, t, &[&is_iterable_function_lua_tuple_type]) {
-        LoopBuilder::IterableFunctionLuaTuple(t)
+        LoopKind::IterableFunctionLuaTuple
     } else if is_definitely_type(state, t, &[&is_iterable_function_type]) {
-        LoopBuilder::IterableFunction
+        LoopKind::IterableFunction
     } else if is_definitely_type(state, t, &[&is_generator_type]) {
-        LoopBuilder::Generator
+        LoopKind::Generator
     } else {
-        LoopBuilder::None
+        LoopKind::Unsupported
     }
+}
+
+/// `bindValue`: binds the initializer to a derived value, which must be available before any nested bindings read it.
+fn bind_value(state: &mut TransformState<'_>, initializer: P<Node>, initializers: &mut Vec<Stmt>, value: Expr) {
+    if is_variable_declaration_list(initializer) {
+        let mut bindings = Vec::new();
+        let left = transform_binding_name(state, first_declaration_name(initializer), &mut bindings, None);
+        initializers.push(create::local(left, Some(value)));
+        initializers.extend(bindings);
+    } else {
+        transform_for_initializer_expression(state, initializer, initializers, value);
+    }
+}
+
+/// `bindTuple`: loops over `elements` and binds the initializer to an array of them.
+fn bind_tuple(
+    state: &mut TransformState<'_>,
+    initializer: P<Node>,
+    initializers: &mut Vec<Stmt>,
+    elements: Vec<TemporaryIdentifier>,
+) -> Vec<AnyIdentifier> {
+    let values = elements.iter().cloned().map(Expr::TemporaryIdentifier).collect();
+    bind_value(state, initializer, initializers, create::array(values));
+    elements.into_iter().map(AnyIdentifier::Temporary).collect()
 }
 
 /// `findRangeMacro`: the loop's `$range(…)` call.
@@ -573,34 +330,71 @@ pub fn transform_for_of_statement(state: &mut TransformState<'_>, node: P<Node>)
         return transform_for_of_range_macro(state, node, range_macro_call);
     }
 
-    let mut exp_prereqs = Prereqs::new();
-    let exp = transform_expression(state, &mut exp_prereqs, for_of.expression);
+    let initializer = for_of.initializer;
+    let mut prereqs = Prereqs::new();
+    let mut expression = transform_expression(state, &mut prereqs, for_of.expression);
+    let t = state.get_type(for_of.expression);
 
-    let exp_type = state.get_type(for_of.expression);
-    // rbxts-rs: the body sees the iterable's prerequisites and what the loop builder emits around it, which is built
-    // after the body: foreseen on demand (`live_head`), for plugins (`live_before_statement`)
+    // rbxts-rs: the body sees the iterable's prerequisites and what the loop emits around it, which is built after the
+    // body: foreseen on demand (`live_head`), for plugins (`live_before_statement`)
     let live = crate::plugins::live::push(state, || {
-        LiveFrame::with_extra(&exp_prereqs.statements, crate::plugins::live::Extra::ForOf(node))
+        LiveFrame::with_extra(&prereqs.statements, crate::plugins::live::Extra::ForOf(node))
     });
-    let statements = transform_body(state, for_of.statement);
+    let mut statements = transform_body(state, for_of.statement);
     crate::plugins::live::pop(state, live);
 
-    let loop_builder = get_loop_builder(state, for_of.expression, exp_type);
-    let mut loop_prereqs = Prereqs::new();
-    let loop_statements = loop_builder.build(state, &mut loop_prereqs, statements, for_of.initializer, exp);
+    let mut initializers = Vec::new();
+    let ids = match loop_kind_of(state, t) {
+        LoopKind::Array => {
+            let value = transform_for_initializer(state, initializer, &mut initializers);
+            vec![AnyIdentifier::Temporary(temp_id("")), value]
+        }
+        LoopKind::Set | LoopKind::IterableFunction => {
+            vec![transform_for_initializer(state, initializer, &mut initializers)]
+        }
+        LoopKind::Map => match try_inline_pattern(state, initializer, &mut initializers) {
+            Some(ids) => ids,
+            None => bind_tuple(state, initializer, &mut initializers, vec![temp_id("k"), temp_id("v")]),
+        },
+        LoopKind::String => {
+            expression = create::call(globals::string::gmatch(), vec![expression, globals::utf8::charpattern()]);
+            vec![transform_for_initializer(state, initializer, &mut initializers)]
+        }
+        LoopKind::IterableFunctionLuaTuple => match try_inline_pattern(state, initializer, &mut initializers) {
+            Some(ids) => ids,
+            None => {
+                let tuple =
+                    if is_variable_declaration_list(initializer) { get_fixed_tuple(state, t) } else { None };
+                let Some(tuple) = tuple else {
+                    return transform_tuple_while_loop(state, prereqs, initializer, expression, statements);
+                };
+                bind_tuple(state, initializer, &mut initializers, get_fixed_tuple_ids(tuple))
+            }
+        },
+        LoopKind::Generator => {
+            let result = temp_id("result");
+            expression = create::property(convert_to_indexable_expression(expression), "next");
+            initializers.push(break_if(create::property(result.clone().into(), "done")));
+            let value = create::property(result.clone().into(), "value");
+            bind_value(state, initializer, &mut initializers, value);
+            vec![AnyIdentifier::Temporary(result)]
+        }
+        LoopKind::Unsupported => {
+            add_unsupported_iteration_diagnostic(state, for_of.expression, t);
+            return prereqs.statements;
+        }
+    };
 
-    // rbxts-rs: fixes roblox-ts placing the loop builder's prerequisites (`local _iterFunc = <iterable>`) before the
-    // iterable's own, which then read temporaries not yet assigned
-    let mut result = exp_prereqs.statements;
-    result.extend(loop_prereqs.statements);
-    result.extend(loop_statements);
-    result
+    prepend_binding_hoists(state, initializer, &mut initializers);
+    statements.splice(0..0, initializers);
+    prereqs.push(create::for_in(ids, expression, statements));
+    prereqs.statements
 }
 
 /// rbxts-rs: what the loop around a `for … of` body (`node`, not a `$range` loop) declares and holds, for plugins
 /// (`live_before_statement`): the locals live at the body's start besides the iterable's prerequisites (the loop
 /// variables, the locals its initializers bind, a `while` loop's iterator local before it), and the registers the
-/// loop holds besides them. The loop builder runs after the body is lowered, so this foresees it, builder by builder.
+/// loop holds besides them. They are built after the body is lowered, so this foresees them, kind by kind.
 ///
 /// Destructuring is counted as `transform_binding_name` lowers it (with each array pattern's accessor, by the type
 /// it destructures). A head that assigns to existing targets (`for ([a = 1, b] of …)`, `for (o[k()] of …)`) counts
@@ -610,42 +404,35 @@ pub(crate) fn live_head(state: &mut TransformState<'_>, node: P<Node>) -> (u32, 
     let for_of = node.as_for_in_or_of_statement();
     let initializer = for_of.initializer;
     let t = state.get_type(for_of.expression);
-    let (variables, locals) = match loop_builder_of(state, t) {
-        LoopBuilder::Array => (2, for_initializer_locals(state, initializer)),
-        LoopBuilder::Set | LoopBuilder::IterableFunction | LoopBuilder::String => {
+    let (variables, locals) = match loop_kind_of(state, t) {
+        LoopKind::Array => (2, for_initializer_locals(state, initializer)),
+        LoopKind::Set | LoopKind::IterableFunction | LoopKind::String => {
             (1, for_initializer_locals(state, initializer))
         }
-        LoopBuilder::Map => match in_line_pattern(initializer) {
+        LoopKind::Map => match in_line_pattern(initializer) {
             Some(pattern) => (pattern.elements().len() as u32, in_line_pattern_locals(state, pattern)),
             None => (2, value_binding_locals(state, initializer)),
         },
-        LoopBuilder::IterableFunctionLuaTuple(t) => match in_line_pattern(initializer) {
+        LoopKind::IterableFunctionLuaTuple => match in_line_pattern(initializer) {
             Some(pattern) => (pattern.elements().len() as u32, in_line_pattern_locals(state, pattern)),
-            None => match fixed_tuple_length(state, t, initializer) {
+            None => match if is_variable_declaration_list(initializer) { get_fixed_tuple(state, t) } else { None } {
                 // `local tuple = { … }`, then what binds it
-                Some(length) => (length, 1 + for_initializer_locals(state, initializer)),
+                Some(tuple) => {
+                    let length = tuple.as_tuple_type().element_infos().len() as u32;
+                    (length, 1 + for_initializer_locals(state, initializer))
+                }
                 // `local _iterFunc = iter` before a `while` loop, `local value = { iter() }` in it
                 None => return (2 + for_initializer_locals(state, initializer), 0),
             },
         },
         // `local x = result.value`, or the pattern's temporary
-        LoopBuilder::Generator => (1, value_binding_locals(state, initializer)),
-        LoopBuilder::None => return (0, 0),
+        LoopKind::Generator => (1, value_binding_locals(state, initializer)),
+        LoopKind::Unsupported => return (0, 0),
     };
     (variables + locals, crate::plugins::live::generic_for_hidden(variables))
 }
 
-/// The pattern a map or `LuaTuple` loop binds in line (`for (const [k, v] of …)`, `for ([k, v] of …)`): its elements
-/// are the loop variables.
-fn in_line_pattern(initializer: P<Node>) -> Option<P<Node>> {
-    let pattern =
-        if is_variable_declaration_list(initializer) { first_declaration_name(initializer) } else { initializer };
-    (matches!(pattern.kind(), Kind::ArrayBindingPattern | Kind::ArrayLiteralExpression)
-        && !array_like_expression_contains_spread(pattern))
-    .then_some(pattern)
-}
-
-/// The locals an in-line pattern's elements bind besides the loop variables (`transform_in_line_array_binding_pattern`:
+/// The locals an in-line pattern's elements bind besides the loop variables (`try_inline_pattern`:
 /// nested patterns).
 fn in_line_pattern_locals(state: &mut TransformState<'_>, pattern: P<Node>) -> u32 {
     if pattern.kind() != Kind::ArrayBindingPattern {
@@ -677,26 +464,9 @@ fn value_binding_locals(state: &mut TransformState<'_>, initializer: P<Node>) ->
     if is_variable_declaration_list(initializer) {
         1 + binding_name_locals(state, first_declaration_name(initializer))
     } else {
-        // `transform_for_initializer_expression_direct`: a pattern's `local _binding = value`
+        // `transform_for_initializer_expression`: a pattern's `local _binding = value`
         u32::from(matches!(initializer.kind(), Kind::ArrayLiteralExpression | Kind::ObjectLiteralExpression))
     }
-}
-
-/// The element count of the tuple an `IterableFunction<LuaTuple<T>>` loop binds element by element
-/// (`build_iterable_function_lua_tuple_loop`): a variable declaration over a fixed-length tuple.
-fn fixed_tuple_length(state: &mut TransformState<'_>, t: P<Type>, initializer: P<Node>) -> Option<u32> {
-    if !is_variable_declaration_list(initializer) {
-        return None;
-    }
-    let signature = *state.checker.get_signatures_of_type_exported(t, SignatureKind::Call).first()?;
-    let lua_tuple_type = state.checker.get_return_type_of_signature_exported(signature);
-    let alias_type_arguments = lua_tuple_type.alias().map(|a| a.type_arguments()).unwrap_or_default();
-    let &[tuple_arg_type] = alias_type_arguments else { return None };
-    if !tsrs_checker::is_tuple_type_exported(tuple_arg_type) {
-        return None;
-    }
-    let tuple_type = tuple_arg_type.target()?.as_tuple_type();
-    (!tuple_type.combined_flags().intersects(ElementFlags::Variable)).then(|| tuple_type.element_infos().len() as u32)
 }
 
 /// The locals `transform_binding_name` pushes for a binding name: none for an identifier (the loop variable itself),
@@ -712,7 +482,6 @@ fn binding_name_locals(state: &mut TransformState<'_>, name: P<Node>) -> u32 {
 /// The locals `transform_array_binding_pattern` declares: each name's, a nested pattern's temporary, and what the
 /// accessor for the destructured type declares (`create_array_binding_accessor`).
 fn array_pattern_locals(state: &mut TransformState<'_>, pattern: P<Node>) -> u32 {
-    use crate::nodes::binding::transform_array_binding_pattern::is_omitted_binding_element;
     use crate::util::binding::create_array_binding_accessor::has_callable_next;
     #[derive(Clone, Copy, PartialEq)]
     enum Access {

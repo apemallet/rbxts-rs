@@ -58,13 +58,26 @@ pub fn get_function_effects(parameters: &[AnyIdentifier], statements: &[Stmt]) -
 
 /// `joinEffects`
 pub fn join_effects(mut a: Effects, b: &Effects) -> Effects {
-    a.reads.extend(b.reads.iter().cloned());
-    a.writes.extend(b.writes.iter().cloned());
-    a.reads_heap |= b.reads_heap;
-    a.writes_heap |= b.writes_heap;
-    a.throws |= b.throws;
-    a.allocates |= b.allocates;
+    add_effects(&mut a, b);
     a
+}
+
+/// `EffectSummary.add`: collects effects step by step.
+pub fn add_effects(summary: &mut Effects, effects: &Effects) {
+    summary.reads.extend(effects.reads.iter().cloned());
+    summary.writes.extend(effects.writes.iter().cloned());
+    summary.reads_heap |= effects.reads_heap;
+    summary.writes_heap |= effects.writes_heap;
+    summary.throws |= effects.throws;
+    summary.allocates |= effects.allocates;
+}
+
+/// `getWriteEffects`: property writes can invoke `__newindex` or immediate Instance signal handlers.
+pub fn get_write_effects(target: &Expr) -> Effects {
+    match binding_of_expr(target) {
+        Some(binding) => Effects { writes: HashSet::from([binding]), ..Effects::none() },
+        None => Effects::unknown(),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,6 +96,11 @@ fn is_exposed_binding(key: &Binding, wildcard: Wildcard) -> bool {
         Binding::Temp(_) => false,
         Binding::Name(_) | Binding::UserReads | Binding::UserWrites => true,
     }
+}
+
+/// `isCaptured`: another function may read the identifier.
+pub fn is_captured(identifier: &Expr) -> bool {
+    binding_of_expr(identifier).is_some_and(|key| is_exposed_binding(&key, Wildcard::Reads))
 }
 
 fn has_exposed_binding(bindings: &HashSet<Binding>, wildcard: Wildcard) -> bool {
@@ -193,15 +211,9 @@ pub fn get_intrinsic_effects(node: LuauNode<'_>) -> Effects {
         LuauNode::ElseIf(_) => Effects::none(),
         LuauNode::Stmt(s) => match s {
             Stmt::Assignment(n) => {
-                // property writes can invoke __newindex or immediate Instance signal handlers
                 let mut effects = Effects::none();
                 for target in &n.left {
-                    match binding_of_expr(target) {
-                        Some(binding) => {
-                            effects.writes.insert(binding);
-                        }
-                        None => effects = join_effects(effects, &Effects::unknown()),
-                    }
+                    add_effects(&mut effects, &get_write_effects(target));
                 }
                 effects
             }

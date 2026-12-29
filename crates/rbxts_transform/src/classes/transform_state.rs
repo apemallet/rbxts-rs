@@ -92,6 +92,9 @@ pub struct TransformState<'a> {
     module_id_by_symbol: FxHashMap<P<Symbol>, AnyIdentifier>,
     /// `symbolToIdMap`: symbols whose identifier is replaced by a temporary (a `for` loop variable copied per iteration).
     pub symbol_to_id_map: FxHashMap<P<Symbol>, TemporaryIdentifier>,
+    /// `loopFinalizers`: per `for` loop, the statements that carry its variables into the next iteration, needed before
+    /// each `continue`.
+    pub loop_finalizers: FxHashMap<P<Node>, Vec<Stmt>>,
     class_element_to_object_key_map: FxHashMap<P<Node>, Expr>,
     is_in_replicated_first: bool,
     /// rbxts-rs: the plugins of this checker (docs/design.md §11); `None` in a build without plugins.
@@ -138,6 +141,7 @@ impl<'a> TransformState<'a> {
             runtime_lib_uses: 0,
             module_id_by_symbol: FxHashMap::default(),
             symbol_to_id_map: FxHashMap::default(),
+            loop_finalizers: FxHashMap::default(),
             class_element_to_object_key_map: FxHashMap::default(),
             is_in_replicated_first,
             plugins: None,

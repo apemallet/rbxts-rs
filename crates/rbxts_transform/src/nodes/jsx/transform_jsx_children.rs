@@ -1,8 +1,6 @@
 //! `nodes/jsx/transformJsxChildren.ts`
 
-use std::fmt::Write;
-
-use rbxts_luau::{Expr, Quote, create};
+use rbxts_luau::{Expr, Quote};
 use tsrs_ast::{Kind, Node};
 use tsrs_core::P;
 
@@ -10,14 +8,14 @@ use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::shared::diagnostics::errors;
-use crate::util::ensure_transform_order::ensure_transform_order_with;
+use crate::util::create_jsx_string::create_jsx_string;
 use crate::util::fixup_whitespace_and_decode_entities::fixup_whitespace_and_decode_entities;
 
 fn is_whitespace_only_jsx_text(child: P<Node>) -> bool {
     child.kind() == Kind::JsxText && child.as_jsx_text().contains_only_trivia_white_spaces()
 }
 
-/// A JSX text child as a double-quoted Luau string: backslashes, quotes and control characters escaped.
+/// A JSX text child as a string.
 fn transform_jsx_text(state: &mut TransformState<'_>, node: P<Node>) -> Expr {
     // rbxts-rs: roblox-ts throws on both (a RangeError from `String.fromCodePoint`, an assertion); a diagnostic keeps
     // the build going
@@ -34,29 +32,11 @@ fn transform_jsx_text(state: &mut TransformState<'_>, node: P<Node>) -> Expr {
             return Expr::None;
         }
     };
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '\\' => escaped.push_str("\\\\"),
-            '"' => escaped.push_str("\\\""),
-            // decoded entities can contain literal control characters
-            '\x00'..='\x1f' | '\x7f' => {
-                let _ = write!(escaped, "\\x{:02x}", u32::from(character));
-            }
-            _ => escaped.push(character),
-        }
-    }
-    // decoded text needs quoted escapes even when it contains both quote characters
-    create::string_quoted(escaped, Quote::Double)
+    create_jsx_string(&text, Quote::Double)
 }
 
-/// `transformJsxChildren`: the children as arguments, in order: text as strings, `{expression}` as its value and
-/// `{...expression}` unpacked. Whitespace-only text and empty `{}` are skipped.
-pub fn transform_jsx_children(
-    state: &mut TransformState<'_>,
-    prereqs: &mut Prereqs,
-    children: &[P<Node>],
-) -> Vec<Expr> {
+/// `getJsxChildren`: the children that become arguments. Whitespace-only text and empty `{}` are skipped.
+pub fn get_jsx_children(state: &mut TransformState<'_>, children: &[P<Node>]) -> Vec<P<Node>> {
     let last_jsx_child_index = children.iter().rposition(|&child| !is_whitespace_only_jsx_text(child));
 
     if let Some(last) = last_jsx_child_index {
@@ -67,20 +47,21 @@ pub fn transform_jsx_children(
         }
     }
 
-    let nodes: Vec<P<Node>> = children
+    children
         .iter()
         .copied()
         // ignore jsx text that only contains whitespace
         .filter(|&child| !is_whitespace_only_jsx_text(child))
         // ignore empty jsx expressions, i.e. `{}`
         .filter(|&child| child.kind() != Kind::JsxExpression || child.as_jsx_expression().expression().is_some())
-        .collect();
+        .collect()
+}
 
-    ensure_transform_order_with(state, prereqs, &nodes, &mut |state, prereqs, node| {
-        if node.kind() == Kind::JsxText {
-            transform_jsx_text(state, node)
-        } else {
-            transform_expression(state, prereqs, node)
-        }
-    })
+/// `transformJsxChild`: text as a string, `{expression}` as its value and `{...expression}` unpacked.
+pub fn transform_jsx_child(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node>) -> Expr {
+    if node.kind() == Kind::JsxText {
+        transform_jsx_text(state, node)
+    } else {
+        transform_expression(state, prereqs, node)
+    }
 }

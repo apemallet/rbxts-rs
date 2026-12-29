@@ -9,7 +9,8 @@ use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_identifier::transform_identifier_defined;
 use crate::util::symbols::validate_identifier;
 
-/// `local a, b` for the variables used before their declaration in `statement`.
+/// `local a, b` for the variables used before their declaration in `statement` (a statement, a case clause or a
+/// `for … of` initializer).
 pub fn create_hoist_declaration(state: &mut TransformState<'_>, statement: P<Node>) -> Option<Stmt> {
     let hoists = state.hoists_by_statement.get(&statement)?.clone();
     if hoists.is_empty() {

@@ -9,11 +9,20 @@ use crate::util::traversal::{get_ancestor, is_ancestor_of, source_file_of};
 
 /// `checkVariableHoist`
 pub fn check_variable_hoist(state: &mut TransformState<'_>, node: P<Node>, symbol: P<Symbol>) {
-    if state.is_hoisted.contains_key(&symbol) {
+    let statement = get_ancestor(node, tsrs_ast::is_statement).expect("a declaration is inside a statement");
+
+    // only bindings lowered to locals need a declaration; native iteration variables are already in scope
+    if statement.kind() == Kind::ForOfStatement {
+        if *state.is_hoisted.entry(symbol).or_insert(false) {
+            let initializer = statement.as_for_in_or_of_statement().initializer;
+            state.hoists_by_statement.entry(initializer).or_default().push(node);
+        }
         return;
     }
 
-    let statement = get_ancestor(node, tsrs_ast::is_statement).expect("a declaration is inside a statement");
+    if state.is_hoisted.contains_key(&symbol) {
+        return;
+    }
     let Some(case_clause) = statement.parent().filter(|&p| p.kind() == Kind::CaseClause || is_middle_default(p)) else {
         return;
     };
