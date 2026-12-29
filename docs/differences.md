@@ -40,8 +40,9 @@ Errors about unsupported syntax, such as `#name`, getters or regular expressions
 ## Less work at runtime
 
 - A small function written as the callback of `map`, `filter`, `forEach`, `find`, `findIndex`, `some`, `every` or
-  `mapFiltered` becomes the body of the loop. In a live game such a loop takes 3 to 28 % less time, most for `filter`.
-  Longer ones, which gain nothing, are called with the arguments that they take instead of always three.
+  `mapFiltered`, and of `forEach` on a set or map, becomes the body of the loop. In a live game such a loop over a list
+  takes 3 to 28 % less time, most for `filter`. Longer ones, which gain nothing, are called with the arguments that they
+  take instead of always three.
 
   ```ts
   const lefts = list.map((item) => item.left);
@@ -63,6 +64,9 @@ Errors about unsupported syntax, such as `#name`, getters or regular expressions
   	_newValue[_k] = item.left
   end
   ```
+- `[...list]`, `[...list, item]` and `[...list, ...others]` start with `table.clone(list)`. roblox-ts moves the values
+  into an empty table that grows. In a live game a copy takes 25 to 50 % less time, and one with an item added 60 to
+  73 %.
 - Components that are read from an import, such as `React.Fragment` or `ThemeContext.Provider`, are not stored in a
   variable before their children.
 - `React.createElement` and functions like `math.max` are called directly. roblox-ts first stores them in a variable

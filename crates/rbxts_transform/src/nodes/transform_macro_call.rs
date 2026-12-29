@@ -95,7 +95,7 @@ pub fn transform_macro_call(
     let count = operands.get(1).and_then(|callback| callbacks::argument_count(name, &callback.expression));
     let small = count
         .filter(|_| state.plugin_file.live_asked == live_asked)
-        .and_then(|_| callbacks::take_small(&mut operands[1].expression));
+        .and_then(|_| callbacks::take_small(name, &mut operands[1].expression));
     let start = prereqs.statements.len();
     let result = plan_evaluation(prereqs, operands, |expansion_prereqs, references| {
         let mut references = references.into_iter();
