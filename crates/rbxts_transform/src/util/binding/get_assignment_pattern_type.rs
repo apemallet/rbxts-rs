@@ -4,14 +4,14 @@
 //! resolved here, keeping tuple positions through nested rest elements.
 
 use rbxts_luau::js_number_to_string;
-use tsrs_ast::{Kind, Node};
+use tsrs_ast::{Kind, Node, SymbolFlags};
 use tsrs_checker::{ElementFlags, LiteralValue, Type, TypeFlags};
 use tsrs_core::P;
 use tsrs_core::jsnum::Number;
 
 use crate::classes::macro_manager::symbol_names;
 use crate::classes::transform_state::TransformState;
-use crate::util::types::{is_array_type, is_definitely_type};
+use crate::util::types::{get_error_type, is_array_type, is_definitely_type};
 
 fn constituents(t: P<Type>) -> Vec<P<Type>> {
     if t.flags().intersects(TypeFlags::Union) { t.types().to_vec() } else { vec![t] }
@@ -45,7 +45,7 @@ fn get_iterable_element_type(state: &mut TransformState<'_>, t: P<Type>, node: P
     let result = state.checker.get_return_type_of_signature_exported(next_signature);
     let mut values = Vec::new();
     // `getTrueType()` without `fresh` is the regular `true`, the type of `done: true`
-    let true_type = state.checker.regular_true_type;
+    let true_type = state.checker.get_true_type();
     for part in constituents(result) {
         if state.checker.get_type_of_property_of_type_exported(part, "done") != Some(true_type) {
             let value =
@@ -136,9 +136,9 @@ fn get_property_type(state: &mut TransformState<'_>, pattern: P<Node>, name: P<N
     let key_type = match name.kind() {
         Kind::ComputedPropertyName => state.get_type(name.as_computed_property_name().expression),
         Kind::NumericLiteral => {
-            state.checker.get_number_literal_type(Number(rbxts_luau::js_string_to_number(name.text())))
+            state.checker.get_number_literal_type_exported(Number(rbxts_luau::js_string_to_number(name.text())))
         }
-        _ => state.checker.get_string_literal_type(name.text()),
+        _ => state.checker.get_string_literal_type_exported(name.text()),
     };
     let mut values = Vec::new();
     for key in constituents(key_type) {
@@ -157,6 +157,10 @@ fn get_property_type(state: &mut TransformState<'_>, pattern: P<Node>, name: P<N
         // valid array keys include numeric-string types, which use the number index signature
         let value = match value {
             Some(value) => value,
+            None if pattern.parent().is_some_and(|parent| parent.kind() == Kind::SpreadElement) => {
+                let (container, spread_index) = spread_container(pattern.parent().expect("checked above"));
+                get_rest_element_type(state, container, spread_index)
+            }
             None => {
                 let index_kind = if is_definitely_type(state, t, &[&is_array_type])
                     || key.flags().intersects(TypeFlags::NumberLike)
@@ -191,6 +195,17 @@ fn has_rest_assignment_ancestor(pattern: P<Node>) -> bool {
     false
 }
 
+/// The global `Array<T>` itself, for the array that a rest pattern (`...[a, b]`) destructures. roblox-ts makes the array
+/// of the rest's elements, which tsrs keeps to itself; the elements of such a pattern are never read from this type but
+/// from the pattern the rest is of (`get_element_type`, `get_rest_element_type`).
+fn get_array_type(state: &mut TransformState<'_>) -> P<Type> {
+    let symbol = state
+        .checker
+        .get_global_symbol_exported("Array", SymbolFlags::Type, None)
+        .expect("the checker stops without a global Array type");
+    state.checker.get_declared_type_of_symbol_exported(symbol)
+}
+
 /// `getAssignmentPatternType`: the type flowing into the assignment pattern `pattern` (an array or object literal on
 /// the left of a destructuring assignment, possibly nested).
 pub fn get_assignment_pattern_type(state: &mut TransformState<'_>, pattern: P<Node>) -> P<Type> {
@@ -199,9 +214,7 @@ pub fn get_assignment_pattern_type(state: &mut TransformState<'_>, pattern: P<No
     }
     let parent = pattern.parent().expect("a pattern has a parent");
     if parent.kind() == Kind::SpreadElement {
-        let (container, spread_index) = spread_container(parent);
-        let element = get_rest_element_type(state, container, spread_index);
-        return state.checker.create_array_type(element);
+        return get_array_type(state);
     }
 
     let element = if parent.kind() == Kind::BinaryExpression { parent } else { pattern };
@@ -224,5 +237,5 @@ pub fn get_assignment_pattern_type(state: &mut TransformState<'_>, pattern: P<No
 
 /// `checker.getTypeOfAssignmentPattern`
 pub fn type_of_assignment_pattern(state: &mut TransformState<'_>, pattern: P<Node>) -> P<Type> {
-    state.checker.get_type_of_assignment_pattern_exported(pattern).unwrap_or(state.checker.error_type)
+    state.checker.get_type_of_assignment_pattern_exported(pattern).unwrap_or_else(|| get_error_type(state.checker))
 }

@@ -1,4 +1,4 @@
-//! `rbxtsc --build-info`: `key: value` lines naming rbxts-rs's version and commit, the tsrs fork commit, the
+//! `rbxtsc --build-info`: `key: value` lines naming rbxts-rs's version and commit, the tsrs commit, the
 //! roblox-ts version and every registered plugin (`build.rs` embeds the commits).
 
 use std::path::Path;
@@ -41,11 +41,11 @@ fn the_binary_prints_its_build_info() {
         assert_eq!(value("rbxts-rs-commit"), "unknown");
     }
 
-    // the tsrs rev the workspace manifest pins
+    // the tsrs commit the workspace is locked to
     let tsrs = value("tsrs-commit");
     assert!(tsrs.len() == 40 && tsrs.bytes().all(|b| b.is_ascii_hexdigit()), "{text}");
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    assert!(manifest.lines().any(|l| l.starts_with("tsrs_core") && l.contains(tsrs)), "{tsrs} is not tsrs_core's rev");
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    assert!(lock.contains(&format!("#{tsrs}\"")), "{tsrs} is not the locked commit");
 
     // --version stays stock's
     let output = Command::new(env!("CARGO_BIN_EXE_rbxtsc")).arg("--version").output().unwrap();

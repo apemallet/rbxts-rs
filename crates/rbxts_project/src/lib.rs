@@ -26,10 +26,12 @@ pub use setup::{
 pub use source_cache::SourceFileCache;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tsrs_ast::{Diagnostic, Kind, Node, NodeFlags, SourceFile, is_json_source_file};
+use tsrs_checker::Checker;
 use tsrs_compiler::{
     Context, Program, ProgramOptions, new_cached_fs_compiler_host, new_program, sort_and_deduplicate_diagnostics,
 };
@@ -164,20 +166,38 @@ pub fn flatten_diagnostic_message(d: P<Diagnostic>, new_line: &str) -> String {
     String::from_utf8(output).expect("a diagnostic's text is UTF-8")
 }
 
-/// The number of checkers `program`'s pool really has (tsrs caps the requested count by the file count). Panics on a
-/// program with an external checker pool, as tsrs 0.20.0's `Program::checker_count` did; tsrs 0.20.1 (#813) removed
-/// that method, so this reads the pool (fork flip 18638a0c).
-pub fn checker_count(program: &Program) -> usize {
-    program.pool().checker_count
+/// The checkers of a program's pool, and which of them owns each file: the one that checked it, on which
+/// `for_each_checker_group` runs it. tsrs keeps both to itself, so they are asked for by running on the checkers.
+pub struct CheckerOwners {
+    /// How many checkers the pool really has (tsrs caps the requested count by the file count), at least 1.
+    pub count: usize,
+    /// For each file asked about, the index of its checker, as `for_each_checker_parallel` passes it. 0 for a file that
+    /// is not in the program.
+    pub owners: Vec<usize>,
 }
 
-/// The index (as passed to `for_each_checker_parallel`) of the checker the pool assigned `file` to, i.e. the checker
-/// `for_each_checker_group` runs it on. Creates the checkers on first use. None when the program has no checker pool
-/// of its own or `file` is not one of its files. tsrs 0.20.0's `Program::checker_index_of_file`, which tsrs 0.20.1
-/// (#813) removed; it reads the pool (fork flip fbb610f5).
-pub fn checker_index_of_file(program: &Program, file: P<SourceFile>) -> Option<usize> {
-    let pool = program.compiler_checker_pool()?.state();
-    pool.file_indices.get(&file).map(|&i| pool.owner_at(i))
+impl CheckerOwners {
+    /// Creates the checkers on first use.
+    pub fn of(program: &Program, ctx: &Context, files: &[P<SourceFile>]) -> CheckerOwners {
+        // a checker is recognised by its address: the pool boxes each, and only a type-check pass replaces them
+        fn address(checker: &Checker) -> usize {
+            std::ptr::from_ref(checker).addr()
+        }
+        let checkers = Mutex::new(HashMap::new());
+        program.for_each_checker_parallel(|index, checker| {
+            checkers.lock().unwrap_or_else(PoisonError::into_inner).insert(address(checker), index);
+        });
+        let checkers = checkers.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let count = checkers.len().max(1);
+        let owners: Vec<AtomicUsize> = files.iter().map(|_| AtomicUsize::new(0)).collect();
+        if count > 1 {
+            program.for_each_checker_group(ctx, files, |checker, i, _| {
+                let owner = *checkers.get(&address(checker)).expect("a file's checker is one of the pool's");
+                owners[i].store(owner, Ordering::Relaxed);
+            });
+        }
+        CheckerOwners { count, owners: owners.into_iter().map(AtomicUsize::into_inner).collect() }
+    }
 }
 
 /// Turns tsrs's fast preset on for this process, unless `TSRS_FAST=0` (for debugging: tsrs's reference checker
@@ -584,7 +604,7 @@ impl Project {
 
     /// The number of checkers the program really has (tsrs caps the requested count by the file count).
     pub fn checker_count(&self) -> usize {
-        checker_count(self.program)
+        CheckerOwners::of(self.program, &Context::background(), &[]).count
     }
 
     /// Where `specifier` resolves when imported from `from` (Flamework's `resolveModule`): the program's own

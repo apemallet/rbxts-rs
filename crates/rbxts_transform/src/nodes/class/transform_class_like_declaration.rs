@@ -31,6 +31,7 @@ use crate::util::find_constructor::find_constructor;
 use crate::util::pointer::Pointer;
 use crate::util::symbols::{get_extends_node, validate_identifier};
 use crate::util::traversal::has_syntactic_modifier;
+use crate::util::types::get_error_type;
 use crate::util::validate_method_assignment::validate_method_assignment;
 
 const MAGIC_TO_STRING_METHOD: &str = "toString";
@@ -282,7 +283,7 @@ pub fn transform_class_like_declaration(state: &mut TransformState<'_>, node: P<
     let class_type = state
         .checker
         .get_type_of_symbol_at_location(class_symbol, Some(node))
-        .unwrap_or(state.checker.error_type);
+        .unwrap_or_else(|| get_error_type(state.checker));
     let instance_type = state.checker.get_declared_type_of_symbol_exported(class_symbol);
 
     let mut ptr = Pointer { name: "name".to_owned(), value: internal_name.clone().into() };

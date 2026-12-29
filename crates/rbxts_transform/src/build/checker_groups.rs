@@ -3,7 +3,7 @@
 //! A file is transformed by its owner, the checker that checked it: the transform asks that checker about types, and
 //! checkers are not shareable. tsrs assigns every file to a checker when the pool is made (a function of the program,
 //! `compute_associations`), and none of our passes moves files between checkers (only tsrs's own type-check pass
-//! steals work), so the owner is `rbxts_project::checker_index_of_file`.
+//! steals work), so the owner is `rbxts_project::CheckerOwners`'.
 //!
 //! Each checker that owns files to transform runs one group on its own thread (`for_each_checker_parallel`, 512 MiB
 //! stacks): it makes its own `MacroManager` (merged symbols are per checker), `MultiTransformState` (caches keyed by its
@@ -20,7 +20,7 @@ use rustc_hash::FxHashMap;
 
 use rbxts_plugin::{CheckerInfo, FileIndex};
 use rbxts_plugin::erased::ErasedShared;
-use rbxts_project::{Project, ProjectServices};
+use rbxts_project::{CheckerOwners, Project, ProjectServices};
 use tsrs_ast::{Diagnostic, SourceFile};
 use tsrs_checker::Checker;
 use tsrs_compiler::Context;
@@ -85,12 +85,10 @@ pub(crate) fn transform_files(
     files: &[P<SourceFile>],
 ) -> Transformed {
     let program = project.program;
-    let count = rbxts_project::checker_count(program).max(1);
+    let CheckerOwners { count, owners: file_owners } = CheckerOwners::of(program, ctx, files);
     let mut groups: Vec<Vec<(usize, P<SourceFile>)>> = vec![Vec::new(); count];
     for (i, &file) in files.iter().enumerate() {
-        let owner =
-            if count == 1 { 0 } else { rbxts_project::checker_index_of_file(program, file).unwrap_or(0).min(count - 1) };
-        groups[owner].push((i, file));
+        groups[file_owners[i]].push((i, file));
     }
     let owners: Vec<usize> = (0..count).filter(|&c| !groups[c].is_empty()).collect();
     let outputs: Vec<GroupOutput> = match owners.as_slice() {

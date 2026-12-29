@@ -192,7 +192,7 @@ afterwards.
 rbxts-rs-version: 0.1.8
 rbxts-rs-commit: <the rbxts-rs commit it was built from, or unknown>
 rbxts-rs-dirty: <true when the tracked files it was built from had uncommitted changes, false, or unknown>
-tsrs-commit: <the tsrs fork commit>
+tsrs-commit: <the tsrs commit>
 roblox-ts-version: 3.0.0
 plugin: <name> <version>
 ```
@@ -262,12 +262,10 @@ lock it checks come from `--repo` at `v<version>`, the version is the tag of the
 `rbxtsc-fw-windows-x64.zip`), with the url under the `origin`'s GitHub releases (`--name` and `--releases` override
 them). The lock check then compares rbxts-rs's crates too: git packages on both sides.
 
-## The tsrs fork
+## tsrs
 
-rbxts-rs builds on a fork of tsrs whose commits only make tsrs functions public (visibility flips, no behaviour
-changes), <https://github.com/rbxts-rs/tsrs> (branch `rbxts-fork-7.1.0`), pinned by rev in the workspace `Cargo.toml`.
-`docs/tsrs.md` covers the fork (its branch, its flips, how to move it to a new tsrs version) and what following
-TypeScript 7.1 means for projects.
+rbxts-rs builds on the official [tsrs](https://github.com/oxc-project/tsrs), pinned to a release tag in the workspace
+`Cargo.toml`. `docs/tsrs.md` covers how to move to a newer one, and what following TypeScript 7.1 means for projects.
 
 ## License
 

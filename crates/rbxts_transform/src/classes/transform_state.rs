@@ -111,7 +111,7 @@ impl<'a> TransformState<'a> {
         source_file: P<SourceFile>,
     ) -> TransformState<'a> {
         let program = project.program;
-        let resolver = checker.get_emit_resolver();
+        let resolver = multi_transform_state.emit_resolver(checker);
         let is_in_replicated_first = services.file_info(source_file.get().file_name()).in_replicated_first;
         TransformState {
             program,
@@ -408,7 +408,7 @@ impl<'a> TransformState<'a> {
 
 /// `ts.isTypeOnlyExportDeclaration`.
 ///
-/// rbxts-rs: tsrs has it as `pub(crate)` (`tsrs_ast::utilities_2`); this is a copy until the fork makes it public.
+/// rbxts-rs: tsrs has it as `pub(crate)` (`tsrs_ast::utilities_2`); this is a copy.
 fn is_type_only_export_declaration(node: P<Node>) -> bool {
     match node.kind() {
         Kind::ExportSpecifier => {

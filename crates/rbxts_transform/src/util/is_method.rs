@@ -7,7 +7,7 @@ use tsrs_core::P;
 use crate::classes::transform_state::TransformState;
 use crate::shared::diagnostics::errors;
 use crate::util::traversal::skip_upwards;
-use crate::util::types::{get_type_arguments, walk_types};
+use crate::util::types::{get_error_type, get_type_arguments, walk_types};
 
 fn contains_instantiable_type(t: P<Type>) -> bool {
     if t.flags().intersects(TypeFlags::UnionOrIntersection) {
@@ -32,8 +32,8 @@ fn can_change_receiver_convention(state: &mut TransformState<'_>, t: P<Type>) ->
 
     if t.flags().intersects(TypeFlags::Conditional) {
         let conditional = t.as_conditional_type();
-        let root = conditional.root.get().expect("a conditional type has a root");
-        let mut check_type = root.check_type.get().expect("a conditional root has a check type");
+        let root = conditional.root().expect("a conditional type has a root");
+        let mut check_type = root.check_type().expect("a conditional root has a check type");
         let mut extends_type = conditional.extends_type().expect("a conditional type has an extends type");
         // singleton tuples suppress distribution without changing the void test
         if check_type.is_tuple_type() && extends_type.is_tuple_type() {
@@ -46,7 +46,7 @@ fn can_change_receiver_convention(state: &mut TransformState<'_>, t: P<Type>) ->
         }
 
         // a conditional that removes void can still have an unconstrained fallback type
-        let node = root.node.get().expect("a conditional root has a node").as_conditional_type_node();
+        let node = root.node().expect("a conditional root has a node").as_conditional_type_node();
         let true_type = state.checker.get_type_from_type_node_exported(node.true_type);
         let false_type = state.checker.get_type_from_type_node_exported(node.false_type);
         let void_type = state.checker.get_void_type();
@@ -87,7 +87,7 @@ fn is_method_inner(state: &mut TransformState<'_>, node: P<Node>, t: P<Type>) ->
             let this_type = state
                 .checker
                 .get_type_of_symbol_at_location(this_parameter, Some(node))
-                .unwrap_or(state.checker.error_type);
+                .unwrap_or_else(|| get_error_type(state.checker));
             if can_change_receiver_convention(state, this_type)
                 && state.multi_transform_state.is_reported_by_no_unstable_this_type.insert(node)
             {

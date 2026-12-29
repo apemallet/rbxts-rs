@@ -63,7 +63,7 @@ pub fn object_accessor(
 
     if is_definitely_type(state, receiver_type, &[&is_string_type]) {
         let index_type = if key_node.kind() == Kind::StringLiteral {
-            state.checker.get_string_literal_type(key_node.text())
+            state.checker.get_string_literal_type_exported(key_node.text())
         } else {
             state.get_type(key_node)
         };
