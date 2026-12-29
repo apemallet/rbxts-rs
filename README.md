@@ -1,7 +1,7 @@
 # rbxts-rs
 
-The [roblox-ts](https://github.com/roblox-ts/roblox-ts) compiler rewritten in Rust: TypeScript to Luau, many times
-faster. You write the same TypeScript, call the same `rbxtsc`, and get the same Luau.
+The [roblox-ts](https://github.com/roblox-ts/roblox-ts) compiler rewritten in Rust. Same TypeScript, same `rbxtsc`
+command and same Luau output, many times faster.
 
 | A game with 1,410 output files | roblox-ts | rbxts-rs |
 | --- | --- | --- |
@@ -9,48 +9,52 @@ faster. You write the same TypeScript, call the same `rbxtsc`, and get the same 
 | Rebuild after saving a file | 7 s | 0.3 s |
 | Rebuild after saving a file that many others import | 14 s | 1.1 s |
 
-It checks types with [tsrs](https://github.com/oxc-project/tsrs), the Rust port of TypeScript 7.
+Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of TypeScript 7.
 
-## What we aim for
+## Project goals
 
-- **The same output as roblox-ts.** Where it differs, it fixes a bug, and
-  [the list](crates/rbxts_bench/parity/divergences.json) says which.
-- **One simple install** on Windows, macOS and Linux.
-- **Any package manager:** npm, pnpm and Bun, in a single game or a [workspace](docs/workspaces.md).
-- **Maintained:** something broken or missing? Open an [issue](https://github.com/apemallet/rbxts-rs/issues).
+- **Same output as roblox-ts.** Differences are all bug fixes, all of which can be seen in
+  [this list](crates/rbxts_bench/parity/divergences.json).
+- **Simple installation** on Windows, macOS and Linux.
+- **Support for npm, pnpm and Bun**, including [workspaces](docs/workspaces.md).
+- **Active maintenance.** Bug reports and requests are welcome in the
+  [issues](https://github.com/apemallet/rbxts-rs/issues).
 
-## Install
+## Installation
 
-In `package.json`, replace `roblox-ts` with the package of a [release](https://github.com/apemallet/rbxts-rs/releases):
+Replace `roblox-ts` in your `package.json` with:
 
 ```json
 "rbxts-rs": "https://github.com/apemallet/rbxts-rs/releases/download/v0.2.0/rbxts-rs.tgz"
 ```
 
-Then [change your tsconfig](docs/upgrading.md) to what TypeScript 7 expects, and use `rbxtsc` as before:
+[Update your tsconfig](docs/upgrading.md) for TypeScript 7, then use `rbxtsc` as usual:
 
 ```sh
 rbxtsc build
 rbxtsc -w
 ```
 
-TypeScript transformers, such as Flamework's, don't run in it. A [plugin](crates/rbxts_plugin/README.md) is written in
-Rust and compiled in. Without npm, a release has the plain programs too, and it can be
-[built from source](docs/installing.md).
+Nix, standalone programs and building from source are covered in [other ways to install](docs/installing.md).
 
-## Develop
+**Transformers:** TypeScript transformers such as Flamework are not supported.
+[Plugins](crates/rbxts_plugin/README.md) are written in Rust and compiled into `rbxtsc` instead.
 
-With [just](https://just.systems) and Node installed:
+## Development
+
+`nix develop`, or [direnv](https://direnv.net) with `direnv allow`, provides all the tools. Without Nix, install
+[rustup](https://rustup.rs), [just](https://just.systems), [cargo-nextest](https://nexte.st), Node and CMake.
 
 ```sh
-just setup    # once: the packages that the tests need
-just test
-just ci       # everything a pull request is checked for
+just setup    # install the packages used by the tests (once)
+just test     # run the tests
+just ci       # run every check a pull request needs to pass
 ```
 
-[How it works](docs/internals.md), its [design](docs/design.md), and [updating tsrs](docs/tsrs.md).
+Further reading: [internals](docs/internals.md), [design](docs/design.md) and [updating tsrs](docs/tsrs.md).
 
 ## Credits
 
-This started as [rbxts-rs/rbxts-rs](https://github.com/rbxts-rs/rbxts-rs) by Catargo, who wrote everything up to version
-0.1.8. It is a port of roblox-ts. MIT licensed (`LICENSE`); `THIRD-PARTY-NOTICES.md` lists the works it builds on.
+Based on [rbxts-rs/rbxts-rs](https://github.com/rbxts-rs/rbxts-rs) by Catargo, who wrote everything up to version 0.1.8,
+and on roblox-ts itself. Released under the [MIT license](LICENSE), with third-party licenses in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
