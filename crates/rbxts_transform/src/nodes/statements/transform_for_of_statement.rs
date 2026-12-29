@@ -369,7 +369,7 @@ fn build_iterable_function_lua_tuple_loop(
     let fixed_tuple =
         if is_variable_declaration_list(initializer) && tsrs_checker::is_tuple_type_exported(tuple_arg_type) {
             let tuple_type = tuple_arg_type.target().expect("a tuple type reference has a target").as_tuple_type();
-            (!tuple_type.combined_flags.get().intersects(ElementFlags::Variable)).then_some(tuple_type)
+            (!tuple_type.combined_flags().intersects(ElementFlags::Variable)).then_some(tuple_type)
         } else {
             None
         };
@@ -710,7 +710,7 @@ fn fixed_tuple_length(state: &mut TransformState<'_>, t: P<Type>, initializer: P
         return None;
     }
     let tuple_type = tuple_arg_type.target()?.as_tuple_type();
-    (!tuple_type.combined_flags.get().intersects(ElementFlags::Variable))
+    (!tuple_type.combined_flags().intersects(ElementFlags::Variable))
         .then(|| tuple_type.element_infos().len() as u32)
 }
 

@@ -36,15 +36,11 @@ and Flamework's watch behaviour, whose findings (S1, A1, …) code comments cite
 
 ## 2. tsrs dependency
 
-- **Fork:** a fork of tsrs, <https://github.com/rbxts-rs/tsrs>, whose commits make checker functions `pub`
-  (`docs/tsrs.md`, "The fork", has the branch and the list of flips).
-- **Policy:**
-  - Fork commits are visibility flips and small helpers only, never behaviour changes.
-  - Upstream PRs are closed, so the fork is permanent.
-  - Rebase deliberately: when the TypeScript pin moves, or when a tsrs fix we need lands. Not per release; tsrs
-    ships about one release a day.
-- **Consumption:** git dependencies pinned by rev in the workspace `Cargo.toml`, so a workspace that depends on
-  rbxts-rs (flamework-rs) builds the same tsrs.
+- **Source:** the official tsrs, never a patched one (`docs/tsrs.md`, "Where tsrs comes from").
+- **Policy:** update deliberately: when the TypeScript pin moves, or when a tsrs fix we need lands. Not per release;
+  tsrs ships about one release a day.
+- **Consumption:** git dependencies on a release tag in the workspace `Cargo.toml`, so a workspace that depends on
+  rbxts-rs builds the same tsrs.
   - `Cargo.lock` started as a copy of tsrs's lock file, so the transitive versions are the ones tsrs tests with.
   - Toolchain: an exact version that meets tsrs's `rust-version` (`rust-toolchain.toml`); rbxts-rs moves when tsrs
     raises `rust-version`, not for a patch bump of tsrs's own toolchain file.

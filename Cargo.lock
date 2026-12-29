@@ -915,7 +915,7 @@ dependencies = [
 [[package]]
 name = "tsrs_ast"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "hashbrown",
@@ -929,7 +929,7 @@ dependencies = [
 [[package]]
 name = "tsrs_astnav"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "tsrs_ast",
  "tsrs_core",
@@ -939,7 +939,7 @@ dependencies = [
 [[package]]
 name = "tsrs_binder"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -952,7 +952,7 @@ dependencies = [
 [[package]]
 name = "tsrs_checker"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "hashbrown",
@@ -977,7 +977,7 @@ dependencies = [
 [[package]]
 name = "tsrs_compiler"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rayon",
  "rustc-hash",
@@ -1003,7 +1003,7 @@ dependencies = [
 [[package]]
 name = "tsrs_contentmapper"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
  "tsrs_ast",
@@ -1019,7 +1019,7 @@ dependencies = [
 [[package]]
 name = "tsrs_core"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "dragonbox_ecma",
  "hashbrown",
@@ -1038,7 +1038,7 @@ dependencies = [
 [[package]]
 name = "tsrs_declarations"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
  "tsrs_ast",
@@ -1055,7 +1055,7 @@ dependencies = [
 [[package]]
 name = "tsrs_diagnostics"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
 ]
@@ -1063,7 +1063,7 @@ dependencies = [
 [[package]]
 name = "tsrs_ipc"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
  "tsrs_core",
@@ -1072,7 +1072,7 @@ dependencies = [
 [[package]]
 name = "tsrs_module"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "hashbrown",
@@ -1086,7 +1086,7 @@ dependencies = [
 [[package]]
 name = "tsrs_modulespecifiers"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "regex",
  "rustc-hash",
@@ -1099,7 +1099,7 @@ dependencies = [
 [[package]]
 name = "tsrs_parser"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -1112,7 +1112,7 @@ dependencies = [
 [[package]]
 name = "tsrs_printer"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -1125,7 +1125,7 @@ dependencies = [
 [[package]]
 name = "tsrs_pseudochecker"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "tsrs_ast",
  "tsrs_core",
@@ -1134,7 +1134,7 @@ dependencies = [
 [[package]]
 name = "tsrs_scanner"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "memchr",
@@ -1147,7 +1147,7 @@ dependencies = [
 [[package]]
 name = "tsrs_sourcemap"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
  "tsrs_ast",
@@ -1158,7 +1158,7 @@ dependencies = [
 [[package]]
 name = "tsrs_spanmap"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "tsrs_core",
@@ -1167,7 +1167,7 @@ dependencies = [
 [[package]]
 name = "tsrs_transformers"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -1183,7 +1183,7 @@ dependencies = [
 [[package]]
 name = "tsrs_tsoptions"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "rustc-hash",
  "tsrs_ast",
@@ -1199,7 +1199,7 @@ dependencies = [
 [[package]]
 name = "tsrs_vfs"
 version = "7.1.0"
-source = "git+https://github.com/rbxts-rs/tsrs?rev=d86b8d160173d2e46edac6aa1edda8689b344bc9#d86b8d160173d2e46edac6aa1edda8689b344bc9"
+source = "git+https://github.com/oxc-project/tsrs?tag=v7.1.0#a65767fabed748f84e7293abfa4c853a02f560be"
 dependencies = [
  "bitflags",
  "rayon",

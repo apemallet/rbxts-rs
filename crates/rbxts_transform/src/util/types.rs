@@ -106,6 +106,12 @@ pub fn is_defined_type(state: &mut TransformState<'_>, t: P<Type>) -> bool {
         && state.checker.get_string_index_type(t).is_none()
 }
 
+/// TypeScript's `errorType`, which tsrs only shows as the type of its unknown symbol.
+pub fn get_error_type(checker: &mut Checker) -> P<Type> {
+    let unknown = checker.get_unknown_symbol();
+    checker.get_type_of_symbol_exported(unknown)
+}
+
 /// `isAnyType`
 pub fn is_any_type(state: &mut TransformState<'_>, t: P<Type>) -> bool {
     t == state.checker.get_any_type()
@@ -121,7 +127,7 @@ pub fn is_boolean_literal_type(value: bool) -> impl Fn(&mut TransformState<'_>, 
     move |state, t| {
         if t.flags().intersects(TypeFlags::BooleanLiteral) {
             // `getTrueType()` / `getFalseType()` without `fresh` are the regular literal types, which `boolean` is made of
-            let value_type = if value { state.checker.regular_true_type } else { state.checker.regular_false_type };
+            let value_type = if value { state.checker.get_true_type() } else { state.checker.get_false_type() };
             return t == value_type;
         }
         is_boolean_type(state, t)

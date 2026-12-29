@@ -22,7 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use rbxts_luau::Stmt;
 use rbxts_plugin::erased::{ErasedPart, ErasedShared};
 use rbxts_plugin::{CheckerInfo, FileIndex, FileInfo};
-use rbxts_project::{Project, ProjectOptionLayer, ProjectServices, nodepath};
+use rbxts_project::{CheckerOwners, Project, ProjectOptionLayer, ProjectServices, nodepath};
 use tsrs_ast::{Diagnostic, SourceFile, new_diagnostic};
 use tsrs_compiler::Context;
 use tsrs_core::P;
@@ -701,12 +701,10 @@ pub(crate) fn explain_failures(
     }
     // each file on the checker that checked it, one checker at a time on this thread (a failing build is not timed);
     // what each file adds is kept in the failing files' order, so the report does not depend on the checker count
-    let count = rbxts_project::checker_count(program).max(1);
+    let CheckerOwners { count, owners } = CheckerOwners::of(program, ctx, &failing);
     let mut by_owner: std::collections::BTreeMap<usize, Vec<(usize, P<SourceFile>)>> = Default::default();
     for (i, &file) in failing.iter().enumerate() {
-        let owner =
-            if count == 1 { 0 } else { rbxts_project::checker_index_of_file(program, file).unwrap_or(0) };
-        by_owner.entry(owner).or_default().push((i, file));
+        by_owner.entry(owners[i]).or_default().push((i, file));
     }
     let mut replacements: FxHashMap<P<Diagnostic>, P<Diagnostic>> = FxHashMap::default();
     let mut extra: Vec<Vec<P<Diagnostic>>> = vec![Vec::new(); failing.len()];

@@ -8,9 +8,8 @@
 //!   dependency) is built from Cargo's checkout of the pinned rev, which is a git repository too, so its commit comes
 //!   out right. Without a repository of its own (a vendored or packaged copy, or no `git` on the PATH) both are
 //!   `unknown`; the version is `CARGO_PKG_VERSION` either way.
-//! - `RBXTS_RS_TSRS_COMMIT`: the tsrs fork commit, the `rev` of the workspace `Cargo.toml`'s `tsrs_core` dependency,
-//!   else the commit `Cargo.lock` resolved it to, else `unknown`. A `[patch]` of tsrs in a dependent workspace is not
-//!   seen.
+//! - `RBXTS_RS_TSRS_COMMIT`: the commit `Cargo.lock` resolved `tsrs_core` to, else `unknown`. A
+//!   `[patch]` of tsrs in a dependent workspace is not seen.
 //!
 //! The script runs again when the git HEAD, the branch it points at, the packed refs or the index change, and when a
 //! path of [`built_from`] changes, so the dirty flag follows the edits that change the binary and no others: an edit
@@ -48,10 +47,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
 
-    let tsrs = std::fs::read_to_string(root.join("Cargo.toml"))
+    let tsrs = std::fs::read_to_string(root.join("Cargo.lock"))
         .ok()
-        .and_then(|manifest| tsrs_rev_from_manifest(&manifest))
-        .or_else(|| std::fs::read_to_string(root.join("Cargo.lock")).ok().and_then(|lock| tsrs_rev_from_lock(&lock)))
+        .and_then(|lock| tsrs_rev_from_lock(&lock))
         .unwrap_or_else(|| "unknown".to_owned());
 
     println!("cargo:rustc-env=RBXTS_RS_COMMIT={commit}");
@@ -128,14 +126,6 @@ fn built_from(root: &Path, manifest_dir: &Path) -> Vec<String> {
         }
     }
     paths
-}
-
-/// `rev = "…"` of the `tsrs_core = { git = …, rev = … }` line of the workspace manifest.
-fn tsrs_rev_from_manifest(manifest: &str) -> Option<String> {
-    let line = manifest.lines().find(|l| l.trim_start().starts_with("tsrs_core"))?;
-    let (_, after) = line.split_once(" rev = \"").or_else(|| line.split_once(" rev=\""))?;
-    let rev = after.split('"').next()?;
-    is_commit(rev).then(|| rev.to_owned())
 }
 
 /// The commit after `#` in `tsrs_core`'s `source = "git+…#<commit>"` in the lock file.

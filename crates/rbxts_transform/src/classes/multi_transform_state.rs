@@ -7,7 +7,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use rbxts_luau::{BindingKey, Effects, Expr};
 use tsrs_ast::{Node, SourceFile, Symbol};
-use tsrs_checker::Type;
+use tsrs_checker::{Checker, EmitResolver, Type};
 use tsrs_core::P;
 
 use crate::classes::diagnostic_service::ReportOnce;
@@ -49,12 +49,19 @@ pub struct MultiTransformState {
     pub is_rbxts_types_file_cache: FxHashMap<P<SourceFile>, bool>,
     /// rbxts-rs: the real path of `node_modules/@rbxts/types`, made on first use.
     pub rbxts_types_real_path: Option<String>,
+    /// rbxts-rs: the checker's emit resolver, made on first use ([`MultiTransformState::emit_resolver`]).
+    emit_resolver: Option<P<EmitResolver>>,
     /// rbxts-rs: TypeScript 5's symlinked directories by real path for `guessVirtualPath`, and the program they are
     /// for, made on first use.
     pub symlinked_directories: Option<(&'static tsrs_compiler::Program, Rc<SymlinkedDirectories>)>,
 }
 
 impl MultiTransformState {
+    /// `typeChecker.getEmitResolver()` of the checker this state is for.
+    pub fn emit_resolver(&mut self, checker: &Checker) -> P<EmitResolver> {
+        *self.emit_resolver.get_or_insert_with(|| checker.new_emit_resolver(tsrs_printer::new_emit_context()))
+    }
+
     /// Empty caches.
     pub fn new() -> MultiTransformState {
         MultiTransformState::default()
