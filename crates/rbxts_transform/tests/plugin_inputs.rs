@@ -294,7 +294,7 @@ fn incremental_builds_bring_the_encoded_parts() {
         assert_eq!(report.files.len(), all + 1);
 
         // a part the plugin cannot read any more (the bytes in the state edited): transformed again
-        let state_path = project.path("tsconfig.rbxts-rs.buildinfo");
+        let state_path = project.path("tsconfig.rbxts-rs.tsbuildinfo");
         let state = std::fs::read_to_string(&state_path).expect("the incremental state");
         let state = state.replacen("\"parts\":[\"UElQM", "\"parts\":[\"WElQM", 1);
         std::fs::write(&state_path, state).unwrap();

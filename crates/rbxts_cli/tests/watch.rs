@@ -189,12 +189,17 @@ fn start(root: &Path) -> Watcher {
 }
 
 impl Watcher {
-    /// Takes events until none comes for 1.5 s; the last build-end seen.
+    /// Takes events until none comes for 1.5 s and no build is running; the last build-end seen.
     fn settle(&self) -> Option<Value> {
         let mut last = None;
-        while let Ok(event) = self.events.recv_timeout(Duration::from_millis(1500)) {
+        // a build that has started can take longer than the quiet time on a busy machine
+        let mut wait = Duration::from_millis(1500);
+        while let Ok(event) = self.events.recv_timeout(wait) {
             if event["event"] == "build-end" {
                 last = Some(event);
+                wait = Duration::from_millis(1500);
+            } else {
+                wait = Duration::from_secs(60);
             }
         }
         last
@@ -461,13 +466,18 @@ impl Watcher {
     /// Settles (no build for 1.5 s) and checks that the last build succeeded.
     fn settled_ok(&self, label: &str) {
         let last = self.settle();
-        assert!(last.as_ref().is_some_and(|end| end["ok"] == true), "{label}: the last build failed: {last:?}");
+        assert!(last.as_ref().is_some_and(|end| end["ok"] == true), "{label}: {}", self.last_build_failed(&last));
+    }
+
+    fn last_build_failed(&self, last: &Option<Value>) -> String {
+        let output: Vec<String> = self.lines.try_iter().collect();
+        format!("the last build failed: {last:?}; output:\n{}", output[output.len().saturating_sub(30)..].join("\n"))
     }
 
     /// After a successful build: settles, and checks that any build since succeeded too.
     fn still_ok(&self, label: &str) {
         let last = self.settle();
-        assert!(last.as_ref().is_none_or(|end| end["ok"] == true), "{label}: the last build failed: {last:?}");
+        assert!(last.as_ref().is_none_or(|end| end["ok"] == true), "{label}: {}", self.last_build_failed(&last));
     }
 }
 

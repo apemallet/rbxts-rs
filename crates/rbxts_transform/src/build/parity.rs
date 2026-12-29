@@ -361,7 +361,7 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name == "node_modules" || name.ends_with(".rbxts-rs.buildinfo") {
+            if name == "node_modules" || name.ends_with(".rbxts-rs.tsbuildinfo") {
                 continue;
             }
             let path = entry.path();

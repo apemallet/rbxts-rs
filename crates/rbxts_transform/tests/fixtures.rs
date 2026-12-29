@@ -317,7 +317,7 @@ fn compare(report: &CompileReport, root: &Path, expected: &Path) -> Vec<String> 
 /// Build infos, which the trees leave out: stock's `.rbxtsc.tsbuildinfo` and rbxts-rs's incremental state differ by
 /// design.
 fn is_build_info(path: &str) -> bool {
-    path.ends_with(".tsbuildinfo") || path.ends_with(".rbxts-rs.buildinfo")
+    path.ends_with(".tsbuildinfo") || path.ends_with(".rbxts-rs.tsbuildinfo")
 }
 
 /// The build's report, then its written output trees against `expected` (both ways), byte for byte: an asset is

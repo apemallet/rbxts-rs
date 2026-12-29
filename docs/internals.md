@@ -255,7 +255,7 @@ hand-checked `expected/` Luau, and runs their failure modes.
 
 `BuildSession` (docs/design.md §14) runs every build: `rbxtsc build` is one session with one build, `rbxtsc -w` one
 session rebuilt on file system events. A build is clean (every file), incremental (a new process for an `incremental` or
-`composite` project, reading `<base>.rbxts-rs.buildinfo`, which sits beside roblox-ts's build info) or a watch rebuild.
+`composite` project, reading `<base>.rbxts-rs.tsbuildinfo`, which sits beside roblox-ts's build info) or a watch rebuild.
 Every build loads the program (over a cache of parsed files) and the project setup again, as roblox-ts does, so module
 resolution sees packages installed or upgraded since the last build.
 
