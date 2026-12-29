@@ -40,7 +40,7 @@ rustc-hash = "2"
 # rbxts_cli watch mode: file system events (ReadDirectoryChangesW on Windows, inotify on Linux, FSEvents on macOS:
 # `macos_fsevent`, without which notify has no macOS backend and the crate does not compile there) and the process
 # working set (the restart past a memory limit).
-notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9.0.1", default-features = false, features = ["macos_fsevent"] }
 memory-stats = "1.2.0"
 # rbxts_cli watch mode: the status line's local time (TypeScript's `toLocaleTimeString()`, formatted by `locale_time`).
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }

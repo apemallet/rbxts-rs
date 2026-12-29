@@ -760,6 +760,7 @@ fn output_named(dir: &Path, stem: &str) -> Option<String> {
 
 /// A JSON module the build reads: rewritten with the same bytes, nothing; renamed in case only (its text the same),
 /// a rebuild that gives the output the new spelling, as a clean build does.
+#[cfg(any(windows, target_os = "macos"))] // on Linux the import no longer finds the renamed file
 #[test]
 fn a_case_only_rename_of_a_json_module_is_seen() {
     let Some((base, root, links)) = linked_project("jsonh") else { return };

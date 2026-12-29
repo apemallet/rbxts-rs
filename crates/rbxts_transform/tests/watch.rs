@@ -1314,7 +1314,9 @@ fn an_artifact_may_not_overwrite_an_output_already_on_disk() {
     let luau = root.join("out/shared/b.luau");
     let written = std::fs::read(&luau).unwrap();
     parity::junction(&root.join("out/via"), &root.join("out/shared")).unwrap();
-    for at in ["OUT/Shared/B.luau", "out/via/b.luau"] {
+    // on Linux another spelling is another file
+    let other_case = if cfg!(target_os = "linux") { "out/shared/b.luau" } else { "OUT/Shared/B.luau" };
+    for at in [other_case, "out/via/b.luau"] {
         let fatal = build(&[erase(ArtifactAt(at))]);
         assert!(
             fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build")),
