@@ -82,7 +82,7 @@ projects. **The machine was loaded** (Studio and another session's test runs, CP
 47% slower than for v0.1.3 (23.9 s against 16.3 s), so these rows are not comparable with v0.1.3's. Measured like
 for like instead (7 interleaved clean builds of the `measure` profile, the real project, Flamework off), tsrs3 with
 Rust 1.100.0 took 3.17 s of CPU against 3.20 s for tsrs 0.23.0 with Rust 1.99.1, peak memory 255 MiB against
-254 MiB (`docs/tsrs.md`, "What changed with tsrs 7.1.0-beta.tsrs3").
+254 MiB.
 
 | project | build | wall | CPU | peak WS | peak commit | out files |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -358,7 +358,7 @@ is 205 of the 605 project files.
 ## tsrs 0.20 (TypeScript 7.1 beta) against tsrs 0.18 (2026-10-28)
 
 First with tsrs 0.20's default checker settings (the tsrs 0.20 branch at 5c5c8c7), then with the fast preset on, as rbxts-rs
-runs now (338d603; docs/tsrs.md, "Checker defaults: the fast preset is on").
+runs now (338d603; docs/tsrs.md, "The fast preset").
 
 main (aea93f9, tsrs 0.18) and the tsrs 0.20 branch, `measure` profile, the real project, 4 checkers unless noted, run
 back to back and interleaved on a machine with other work open (Studio, browsers; 51-80% idle). Medians, with ranges.
