@@ -81,7 +81,7 @@ and Flamework's watch behaviour, whose findings (S1, A1, …) code comments cite
    uses them.
    - Every project file is checked first, then any error stops the build before transform. Plugins'
      `explain_checker_diagnostic` runs on the failing files only (§11.2), and nothing is written (§7). (As built,
-     the report follows roblox-ts's first-error cut: README, "The first error".)
+     the report follows roblox-ts's first-error cut: `internals.md`, "The first error".)
    - This is the only check. Plugins read these diagnostics; they never check again (Flamework's second
      `getPreEmitDiagnostics` pass goes away).
    - Checking each file also sets the alias-referenced links that import elision needs.

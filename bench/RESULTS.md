@@ -9,7 +9,7 @@ the same counter, via `bench/maxrss.cjs`). Peak commit (private bytes) is given 
 
 ## Per release
 
-Each release's binary against the stock roblox-ts pipeline, by `node bench/release-bench.mjs <config.json>` (README,
+Each release's binary against the stock roblox-ts pipeline, by `node bench/release-bench.mjs <config.json>` (`docs/installing.md`,
 release step 6): clean builds (medians of 5 interleaved rounds; peak memory from the process handle, bench/measure.cs)
 and watch rebuilds (3 edits each of a leaf, a file no other imports, and of the most-imported file, the hub; time from
 the file write to the "Found 0 errors" line, debounce included). Default options (4 checkers).
