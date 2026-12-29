@@ -8,12 +8,12 @@ return function()
 		local function run()
 			local _exitType, _returns = TS.try(function()
 				events ..= "try"
-				return TS.TRY_RETURN, {}
+				return TS.TRY_RETURN, table.pack(nil)
 			end, nil, function()
 				events ..= ",finally"
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 			events ..= ",after"
 		end
@@ -42,10 +42,10 @@ return function()
 	it("should support try/catch with return in try block", function()
 		local function foo()
 			local _exitType, _returns = TS.try(function()
-				return TS.TRY_RETURN, { "foo" }
+				return TS.TRY_RETURN, table.pack("foo")
 			end, function(e) end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		expect(foo()).to.equal("foo")
@@ -55,10 +55,10 @@ return function()
 			local _exitType, _returns = TS.try(function()
 				error(nil)
 			end, function()
-				return TS.TRY_RETURN, { "foo" }
+				return TS.TRY_RETURN, table.pack("foo")
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		expect(foo()).to.equal("foo")
@@ -66,12 +66,12 @@ return function()
 	it("should support try/catch with return in finally block", function()
 		local function foo()
 			local _exitType, _returns = TS.try(function()
-				return TS.TRY_RETURN, { 1 }
+				return TS.TRY_RETURN, table.pack(1)
 			end, nil, function()
-				return TS.TRY_RETURN, { 2 }
+				return TS.TRY_RETURN, table.pack(2)
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		expect(foo()).to.equal(2)
@@ -92,14 +92,14 @@ return function()
 		local function foo()
 			local _exitType, _returns = TS.try(function()
 				local _exitType_1, _returns_1 = TS.try(function()
-					return TS.TRY_RETURN, { "foo" }
+					return TS.TRY_RETURN, table.pack("foo")
 				end, function(e) end)
 				if _exitType_1 then
 					return _exitType_1, _returns_1
 				end
 			end, function(e) end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		expect(foo()).to.be.a("string")
@@ -142,10 +142,10 @@ return function()
 			local _exitType, _returns = TS.try(function()
 				error("try error")
 			end, nil, function()
-				return TS.TRY_RETURN, { true }
+				return TS.TRY_RETURN, table.pack(true)
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 			return false
 		end
@@ -156,10 +156,10 @@ return function()
 			end, function()
 				error("catch error")
 			end, function()
-				return TS.TRY_RETURN, { true }
+				return TS.TRY_RETURN, table.pack(true)
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 			return false
 		end
@@ -169,19 +169,19 @@ return function()
 	it("should return values and tuples through try", function()
 		local function pair()
 			local _exitType, _returns = TS.try(function()
-				return TS.TRY_RETURN, { 1, "one" }
+				return TS.TRY_RETURN, table.pack(1, "one")
 			end, function()
-				return TS.TRY_RETURN, { 0, "zero" }
+				return TS.TRY_RETURN, table.pack(0, "zero")
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		local function nestedValue(flag)
 			local _exitType, _returns = TS.try(function()
 				local _exitType_1, _returns_1 = TS.try(function()
 					if flag then
-						return TS.TRY_RETURN, { 1 }
+						return TS.TRY_RETURN, table.pack(1)
 					end
 				end, nil, function()
 					print("inner")
@@ -189,13 +189,13 @@ return function()
 				if _exitType_1 then
 					return _exitType_1, _returns_1
 				end
-				return TS.TRY_RETURN, { 2 }
+				return TS.TRY_RETURN, table.pack(2)
 			end, function(err)
 				print(err)
 				error(err)
 			end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 		end
 		local function throwComputed(message)
@@ -206,10 +206,10 @@ return function()
 				local callback = function()
 					return 3
 				end
-				return TS.TRY_RETURN, { callback() }
+				return TS.TRY_RETURN, table.pack(callback())
 			end, function() end)
 			if _exitType then
-				return unpack(_returns)
+				return unpack(_returns, 1, _returns.n)
 			end
 			return 0
 		end

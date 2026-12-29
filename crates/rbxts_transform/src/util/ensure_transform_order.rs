@@ -74,10 +74,9 @@ fn transform_ordered(
             (expression, expression_prereqs.statements)
         })
         .collect();
-    let (effects_of, effects_of_statements): (fn(&Expr) -> Effects, fn(&[Stmt]) -> Effects) = match operands {
-        Operands::Jsx => (get_jsx_effects, get_jsx_effects_of_statements),
-        Operands::Values | Operands::Arguments => (get_effects, get_effects_of_statements),
-    };
+    let effects_of = if operands == Operands::Jsx { get_jsx_effects } else { get_effects };
+    let effects_of_statements =
+        if operands == Operands::Jsx { get_jsx_effects_of_statements } else { get_effects_of_statements };
     let mut captures = vec![false; infos.len()];
     // hoisted work crosses every earlier operand, but inline work only crosses registers that Luau can read directly
     // at the consuming instruction
@@ -85,7 +84,8 @@ fn transform_ordered(
     let mut argument_effects = Effects::none();
     for (i, (expression, prereq_statements)) in infos.iter().enumerate().rev() {
         let effects = effects_of(expression);
-        let later = if operands == Operands::Arguments && is_late_read(expression) { &argument_effects } else { &hoisted };
+        let later =
+            if operands == Operands::Arguments && is_late_read(expression) { &argument_effects } else { &hoisted };
         captures[i] = !effects_commute(&effects, later);
         if captures[i] {
             add_effects(&mut hoisted, &effects);

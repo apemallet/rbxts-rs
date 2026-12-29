@@ -45,6 +45,17 @@ pub fn required() -> bool {
     std::env::var_os("RBXTS_RS_FIXTURE_REQUIRE").is_some_and(|v| v == "1") || std::env::var_os("CI").is_some()
 }
 
+/// With `RBXTS_RS_FIXTURE_UPDATE=1`, writes `contents` as the expected file at `path` and says so with `true`; never
+/// with `CI` set. For a change of the output that is meant: read the diff it leaves.
+pub fn update_expected(path: &Path, contents: &[u8]) -> bool {
+    if std::env::var_os("RBXTS_RS_FIXTURE_UPDATE").is_none_or(|v| v != "1") || std::env::var_os("CI").is_some() {
+        return false;
+    }
+    std::fs::create_dir_all(path.parent().expect("an expected file is in a directory")).unwrap();
+    std::fs::write(path, contents).unwrap();
+    true
+}
+
 /// Skips the test `test`, saying why on the terminal: written to stderr directly, since the test harness captures
 /// (and, for a passing test, drops) `eprintln!`. A skipped test passes, unless [`required`].
 pub fn skip(test: &str, why: &str) {

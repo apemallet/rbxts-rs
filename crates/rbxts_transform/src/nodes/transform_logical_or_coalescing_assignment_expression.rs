@@ -10,9 +10,7 @@ use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::nodes::transform_writable::{capture_writable_assignment_target, transform_writable_expression};
 use crate::util::create_truthiness_checks::create_truthiness_checks;
-use crate::util::evaluation::effects::{
-    add_effects, get_effects, get_effects_of_statements, get_intrinsic_effects,
-};
+use crate::util::evaluation::effects::{add_effects, get_effects, get_effects_of_statements, get_intrinsic_effects};
 use crate::util::evaluation::facts::{get_binding, is_constant_reference};
 use crate::util::traversal::skip_downwards;
 
@@ -52,11 +50,8 @@ pub fn transform_logical_or_coalescing_assignment_expression(
         writable = capture_writable_assignment_target(prereqs, writable, &earlier, &get_effects(&value), false);
     }
 
-    let result = if used_as_statement {
-        writable.clone()
-    } else {
-        prereqs.push_to_var_if_non_id(writable.clone(), "value")
-    };
+    let result =
+        if used_as_statement { writable.clone() } else { prereqs.push_to_var_if_non_id(writable.clone(), "value") };
     let condition = match binary.operator_token.kind() {
         Kind::QuestionQuestionEqualsToken => create::binary(result.clone(), BinaryOperator::Eq, Expr::Nil),
         operator => {

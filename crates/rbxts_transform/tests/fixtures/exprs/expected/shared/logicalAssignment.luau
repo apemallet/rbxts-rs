@@ -4,33 +4,25 @@ local function identifiers(x, y, z)
 	if x == nil then
 		x = 5
 	end
-	local _condition = y
 	if not (y ~= "" and y) then
-		_condition = "default"
+		y = "default"
 	end
-	y = _condition
-	local _condition_1 = z
 	if z then
-		_condition_1 = false
+		z = false
 	end
-	z = _condition_1
 	print(x, y, z)
 end
 local function properties(h)
 	if h.n == nil then
 		h.n = 1
 	end
-	local _condition = h.s
 	local _value = h.s
 	if not (_value ~= "" and _value) then
-		_condition = "s"
+		h.s = "s"
 	end
-	h.s = _condition
-	local _condition_1 = h.b
 	if h.b then
-		_condition_1 = h.s == "x"
+		h.b = h.s == "x"
 	end
-	h.b = _condition_1
 	local _exp = getHolder().child
 	if _exp.n == nil then
 		_exp.n = make()
@@ -41,12 +33,10 @@ local function elements(r)
 	if r[_index] == nil then
 		r[_index] = 2
 	end
-	local _condition = r.a
 	local _value = r.a
 	if not (_value ~= 0 and _value == _value and _value) then
-		_condition = 3
+		r.a = 3
 	end
-	r.a = _condition
 end
 -- used as values
 local function asValues(h, x)
@@ -54,24 +44,25 @@ local function asValues(h, x)
 		x = 7
 	end
 	local a = x
-	local _condition = h.s
 	local _value = h.s
 	if not (_value ~= "" and _value) then
-		_condition = "q"
+		_value = "q"
+		h.s = _value
 	end
-	h.s = _condition
-	local b = (h.s)
-	local _condition_1 = h.b
-	if h.b then
-		_condition_1 = true
+	local b = _value
+	local _value_1 = h.b
+	if _value_1 then
+		_value_1 = true
+		h.b = _value_1
 	end
-	h.b = _condition_1
-	print(a, b, (h.b))
+	print(a, b, _value_1)
 	local _exp = h.child
-	if _exp.n == nil then
-		_exp.n = make()
+	local _value_2 = _exp.n
+	if _value_2 == nil then
+		_value_2 = make()
+		_exp.n = _value_2
 	end
-	return _exp.n
+	return _value_2
 end
 -- a right side with prerequisites
 local function rightPrereqs(h)
@@ -81,14 +72,12 @@ local function rightPrereqs(h)
 		i += 1
 		h.n = _original
 	end
-	local _condition = h.s
 	local _value = h.s
 	if not (_value ~= "" and _value) then
 		local _original = i
 		i += 1
-		_condition = `{_original}`
+		h.s = `{_original}`
 	end
-	h.s = _condition
 	return i
 end
 return {

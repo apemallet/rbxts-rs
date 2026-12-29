@@ -21,8 +21,7 @@ local function attributeStrings()
 		Text = "a\\nb & c",
 		Alt = "it's",
 		Path = "C:\\temp",
-		Lines = [[one
-two]],
+		Lines = "one\x0atwo",
 		Plain = 'single',
 	})
 end
@@ -39,14 +38,14 @@ local holder = {
 -- the attributes are evaluated before the children
 local function attributesBeforeChildren()
 	size = 1
-	local _attributes = {
+	local _exp = {
 		Size = size,
 	}
 	local _result = holder
 	if _result ~= nil then
 		_result = _result:bump()
 	end
-	return React.createElement("frame", _attributes, _result)
+	return React.createElement("frame", _exp, _result)
 end
 local First = function(props)
 	return React.createElement("frame")
@@ -58,8 +57,7 @@ local Tag = First
 -- the tag is evaluated before the attributes
 local function tagBeforeAttributes()
 	Tag = First
-	local _tag = Tag
-	local _attributes = {}
+	local _exp = Tag
 	local _result = holder
 	if _result ~= nil then
 		_result = _result:bump()
@@ -70,8 +68,9 @@ local function tagBeforeAttributes()
 		local _ = Tag
 		_condition = 1
 	end
-	_attributes.Value = _condition
-	local element = React.createElement(_tag, _attributes)
+	local element = React.createElement(_exp, {
+		Value = _condition,
+	})
 	return { element.tag == First, element.tag == Second }
 end
 return {

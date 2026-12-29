@@ -131,8 +131,7 @@ pub fn transform_jsx(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node
     if props.is_none() && !children.is_empty() {
         expressions.insert(1, create::nil());
     }
-    if !args_prereqs.statements.is_empty()
-        && needs_factory_capture(state, node, &mut factory, &args_prereqs.statements)
+    if !args_prereqs.statements.is_empty() && needs_factory_capture(state, node, &mut factory, &args_prereqs.statements)
     {
         factory = prereqs.push_to_var(factory, "fn");
     }

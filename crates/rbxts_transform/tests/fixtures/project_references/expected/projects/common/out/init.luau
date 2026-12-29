@@ -1,7 +1,8 @@
 -- Compiled with roblox-ts v3.0.0
 local exports = {}
 local function add(value)
-	exports.total += value
+	local _exp = exports
+	_exp.total += value
 	return exports.total
 end
 local Counter

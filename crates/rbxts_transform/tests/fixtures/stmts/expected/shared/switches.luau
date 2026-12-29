@@ -365,12 +365,12 @@ return function()
 				end
 				if _fallthrough or n == 2 then
 					local _exitType, _returns = TS.try(function()
-						return TS.TRY_RETURN, { out + 10 }
+						return TS.TRY_RETURN, table.pack(out + 10)
 					end, nil, function()
 						out = 20
 					end)
 					if _exitType then
-						return unpack(_returns)
+						return unpack(_returns, 1, _returns.n)
 					end
 				end
 				error("unknown " .. tostring(n))

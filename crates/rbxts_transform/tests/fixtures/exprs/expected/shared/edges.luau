@@ -68,16 +68,15 @@ local function argOrder(bag, s)
 	local i = 0
 	local _original = i
 	i += 1
-	if bag.x == nil then
-		bag.x = i
+	local _value = bag.x
+	if _value == nil then
+		_value = i
+		bag.x = _value
 	end
-	local _exp = (bag.x)
-	local _condition = s
 	if not (s ~= "" and s) then
-		_condition = "q"
+		s = "q"
 	end
-	s = _condition
-	print(_original, _exp, s, i)
+	print(_original, _value, s, i)
 end
 -- yield inside other expressions
 local inner

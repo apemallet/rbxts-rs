@@ -148,10 +148,7 @@ pub fn flatten_optional_chain(mut expression: P<Node>) -> (Vec<ChainItem>, P<Nod
                     Kind::ElementAccessExpression => {
                         let access = sub_exp.as_element_access_expression();
                         chain.push(ChainItem {
-                            kind: ChainItemKind::ElementCall {
-                                expression: sub_exp,
-                                call_optional,
-                            },
+                            kind: ChainItemKind::ElementCall { expression: sub_exp, call_optional },
                             node: expression,
                             optional: has_question_dot(sub_exp),
                         });

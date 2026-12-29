@@ -17,10 +17,10 @@ local function caught()
 	local _exitType, _returns = TS.try(function()
 		error("x")
 	end, function(u)
-		return TS.TRY_RETURN, { { u, u_1 } }
+		return TS.TRY_RETURN, table.pack({ u, u_1 })
 	end)
 	if _exitType then
-		return unpack(_returns)
+		return unpack(_returns, 1, _returns.n)
 	end
 	return nil
 end

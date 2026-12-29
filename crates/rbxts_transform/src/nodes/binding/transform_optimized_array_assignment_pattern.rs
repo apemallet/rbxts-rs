@@ -48,11 +48,7 @@ struct Destination {
     value: Option<Expr>,
 }
 
-fn transform_destination(
-    state: &mut TransformState<'_>,
-    mut element: P<Node>,
-    source: Option<&Expr>,
-) -> Destination {
+fn transform_destination(state: &mut TransformState<'_>, mut element: P<Node>, source: Option<&Expr>) -> Destination {
     let mut before = Prereqs::new();
     let mut after = Prereqs::new();
     let mut binding = None;
@@ -220,11 +216,8 @@ pub fn transform_optimized_array_assignment_pattern(
     rhs: Vec<Expr>,
 ) {
     let elements = assignment_pattern.elements();
-    let targets: Vec<Destination> = elements
-        .iter()
-        .enumerate()
-        .map(|(i, &element)| transform_destination(state, element, rhs.get(i)))
-        .collect();
+    let targets: Vec<Destination> =
+        elements.iter().enumerate().map(|(i, &element)| transform_destination(state, element, rhs.get(i))).collect();
     let parallel_setup = get_parallel_setup(&targets);
     let values = plan_values(&targets, rhs, parallel_setup.as_ref());
 
@@ -253,16 +246,23 @@ pub fn transform_optimized_array_assignment_pattern(
     if parallel_setup.is_some() {
         let mut left = Vec::new();
         let mut right = Vec::new();
+        let mut holes = Vec::new();
         for (i, destination) in targets.into_iter().enumerate() {
             let value = rhs_values.next().unwrap_or(Expr::Nil);
             if destination.skip_value.is_some() && spread.is_none_or(|spread| i < spread) {
                 continue;
             }
             prereqs.push_list(destination.before);
+            holes.extend(destination.binding.map(AnyIdentifier::Temporary));
             left.push(destination.target);
             if spread.is_none_or(|spread| i <= spread) {
                 right.push(value);
             }
+        }
+        // rbxts-rs: fixes roblox-ts never declaring a hole's temporary: `[, q, , p] = tup()` wrote the globals `_` and
+        // `_1`
+        if !holes.is_empty() {
+            prereqs.push(create::locals(holes, Vec::new()));
         }
         if !left.is_empty() {
             prereqs.push(Stmt::Assignment(Box::new(Assignment { left, operator: AssignmentOperator::Assign, right })));

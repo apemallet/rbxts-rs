@@ -37,10 +37,10 @@ do
 end
 local function reassigned()
 	local C = A
-	local _class = C
+	local _exp = C
 	C = B
 	local _ = C
-	local made = _class.new("arg")
+	local made = _exp.new("arg")
 	return { made.name, made.tag, C.new("again").name }
 end
 -- nothing in the arguments changes the constructor: no capture

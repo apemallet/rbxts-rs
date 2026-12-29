@@ -133,7 +133,7 @@ use rbxts_project::{ProjectOptionLayer, STACK_SIZE, flatten_diagnostic_message};
 use rbxts_transform::{CompileOptions, CompileReport, PluginOptions, compile_project_with};
 use tsrs_diagnostics::Category;
 
-use rbxts_test_support::{copy_dir, link_dir, node_modules};
+use rbxts_test_support::{copy_dir, link_dir, node_modules, update_expected};
 
 /// Skips a fixture test without a `node_modules` ([`rbxts_test_support::skip`]).
 fn skip(test: &str, why: &str) {
@@ -289,7 +289,11 @@ fn compare(report: &CompileReport, root: &Path, expected: &Path) -> Vec<String> 
             continue;
         };
         let expected_path = expected.join(&relative);
-        let Ok(expected) = std::fs::read_to_string(&expected_path) else {
+        let expected = std::fs::read_to_string(&expected_path);
+        if expected.as_ref().ok() != Some(luau) && update_expected(&expected_path, luau.as_bytes()) {
+            continue;
+        }
+        let Ok(expected) = expected else {
             failures.push(format!("{relative}: produced but not in expected/\n--- ours\n{luau}"));
             continue;
         };
@@ -349,12 +353,14 @@ fn compare_one_tree(out: &Path, expected: &Path, prefix: &str) -> Vec<String> {
     for relative in &written {
         let ours = std::fs::read(out.join(relative)).unwrap_or_default();
         let shown = String::from_utf8_lossy(&ours).replace('\r', "\\r");
-        match std::fs::read(expected.join(relative)) {
+        let expected_path = expected.join(relative);
+        match std::fs::read(&expected_path) {
+            Ok(theirs) if theirs == ours => {}
+            _ if update_expected(&expected_path, &ours) => {}
             Err(_) => failures.push(format!("{prefix}{relative}: written but not in expected/\n--- ours\n{shown}")),
-            Ok(theirs) if theirs != ours => {
+            Ok(_) => {
                 failures.push(format!("{prefix}{relative}: differs from expected (byte for byte)\n--- ours\n{shown}"))
             }
-            Ok(_) => {}
         }
     }
     for relative in expected_files {

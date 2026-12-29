@@ -25,7 +25,6 @@ local function loopBody()
 end
 local function caseBody(n)
 	repeat
-		local _fallthrough = false
 		if n == 1 then
 			print("probe: a block of 2 statements")
 		end

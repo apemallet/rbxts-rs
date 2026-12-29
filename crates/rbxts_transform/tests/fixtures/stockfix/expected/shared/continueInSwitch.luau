@@ -150,7 +150,6 @@ local function tryInSwitch(values)
 	for _, x in values do
 		local _continue = false
 		repeat
-			local _fallthrough = false
 			if x == 2 then
 				local _exitType, _returns = TS.try(function()
 					return TS.TRY_CONTINUE
@@ -204,7 +203,6 @@ local function tryInSwitchInTry()
 		local _exitType, _returns = TS.try(function()
 			local _continue = false
 			repeat
-				local _fallthrough = false
 				if x == 2 then
 					local _exitType_1, _returns_1 = TS.try(function()
 						return TS.TRY_CONTINUE
@@ -279,7 +277,6 @@ local function deep()
 			local _exitType, _returns = TS.try(function()
 				local _continue_1 = false
 				repeat
-					local _fallthrough = false
 					if x == 2 then
 						local _exitType_1, _returns_1 = TS.try(function()
 							return TS.TRY_CONTINUE

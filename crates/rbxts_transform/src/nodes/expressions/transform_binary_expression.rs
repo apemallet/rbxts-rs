@@ -26,9 +26,7 @@ use crate::util::create_binary_from_operator::{
 use crate::util::ensure_transform_order::ensure_transform_order;
 use crate::util::symbols::is_used_as_statement;
 use crate::util::traversal::skip_downwards;
-use crate::util::types::{
-    is_definitely_type, is_number_type, is_possibly_type, is_roblox_type, is_string_type,
-};
+use crate::util::types::{is_definitely_type, is_number_type, is_possibly_type, is_roblox_type, is_string_type};
 use crate::util::validate_not_any::validate_not_any_type;
 
 /// `tryTransformOptimizedObjectAssignmentPattern`: `({ a } = rhs)` with one named property and an identifier target

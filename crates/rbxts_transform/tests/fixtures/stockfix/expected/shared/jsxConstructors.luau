@@ -29,27 +29,27 @@ end
 -- a user's call can: the table is captured before it, with the size from before the call
 local function userCallChild()
 	box.size = 1
-	local _attributes = {
+	local _exp = {
 		Size = box.size,
 	}
 	local _condition = unset
 	if _condition == nil then
 		_condition = resize()
 	end
-	local element = React.createElement("frame", _attributes, _condition)
+	local element = React.createElement("frame", _exp, _condition)
 	return { element.props, box.size }
 end
 -- `Instance.new` is not on the list (a new instance can run code): captured as well
 local function instanceChild()
 	box.size = 1
-	local _attributes = {
+	local _exp = {
 		Size = box.size,
 	}
 	local _condition = unset
 	if _condition == nil then
 		_condition = Instance.new("Part")
 	end
-	return React.createElement("frame", _attributes, _condition)
+	return React.createElement("frame", _exp, _condition)
 end
 -- constructors in the attributes: nothing the children's call does can change them, so no capture
 local function pureAttributes()
@@ -71,14 +71,14 @@ local function shadowed()
 		end,
 	}
 	box.size = 1
-	local _attributes = {
+	local _exp = {
 		Size = box.size,
 	}
 	local _condition = unset
 	if _condition == nil then
 		_condition = UDim2.fromScale(1, 2)
 	end
-	local element = React.createElement("frame", _attributes, _condition)
+	local element = React.createElement("frame", _exp, _condition)
 	return { element.props, box.size }
 end
 -- Enum items and datatype constants are constants: no capture before the children's call
@@ -104,27 +104,27 @@ local function shadowedEnum()
 		Enum.AutomaticSize.Y = 2
 		return 0
 	end
-	local _attributes = {
+	local _exp = {
 		AutomaticSize = Enum.AutomaticSize.Y,
 	}
 	local _condition = unset
 	if _condition == nil then
 		_condition = grow()
 	end
-	local element = React.createElement("frame", _attributes, _condition)
+	local element = React.createElement("frame", _exp, _condition)
 	return { element.props, Enum.AutomaticSize.Y }
 end
 -- an Enum item reached through a variable is only that variable's member: captured
 local function aliasedEnum()
 	local items = Enum.AutomaticSize
-	local _attributes = {
+	local _exp = {
 		AutomaticSize = items.Y,
 	}
 	local _condition = unset
 	if _condition == nil then
 		_condition = resize()
 	end
-	return React.createElement("frame", _attributes, _condition)
+	return React.createElement("frame", _exp, _condition)
 end
 -- a user's augmentation can give a datatype a constructor that reads a table: only signatures `@rbxts/types`
 -- declares count, so this one captures
@@ -138,26 +138,26 @@ local holder = {
 local maybeHolder = holder
 local function augmentedConstructor()
 	local list = keypoints
-	local _attributes = {
+	local _exp = {
 		Seq = ColorSequence.new(list),
 	}
 	local _result = maybeHolder
 	if _result ~= nil then
 		_result = _result.bump()
 	end
-	return React.createElement("frame", _attributes, _result)
+	return React.createElement("frame", _exp, _result)
 end
 -- a constructor the type inherits from another `@rbxts/types` interface is not the datatype's own: captured
 local function inheritedConstructor()
 	local list = keypoints
-	local _attributes = {
+	local _exp = {
 		Seq = ColorSequence.new(list),
 	}
 	local _result = maybeHolder
 	if _result ~= nil then
 		_result = _result.bump()
 	end
-	local element = React.createElement("frame", _attributes, _result)
+	local element = React.createElement("frame", _exp, _result)
 	return { element.props, #keypoints }
 end
 local log = {}
@@ -172,14 +172,14 @@ local maybeSide = sideEffect
 local function throwingRange()
 	table.clear(log)
 	TS.try(function()
-		local _attributes = {
+		local _exp = {
 			Range = NumberRange.new(5, 1),
 		}
 		local _result = maybeSide
 		if _result ~= nil then
 			_result = _result.run()
 		end
-		React.createElement("frame", _attributes, _result)
+		React.createElement("frame", _exp, _result)
 		table.insert(log, "built")
 	end, function(e)
 		table.insert(log, "threw")
@@ -192,14 +192,14 @@ end
 local function throwingHex()
 	table.clear(log)
 	TS.try(function()
-		local _attributes = {
+		local _exp = {
 			Color = Color3.fromHex("zz"),
 		}
 		local _result = maybeSide
 		if _result ~= nil then
 			_result = _result.run()
 		end
-		React.createElement("frame", _attributes, _result)
+		React.createElement("frame", _exp, _result)
 		table.insert(log, "built")
 	end, function(e)
 		table.insert(log, "threw")
@@ -215,14 +215,14 @@ end
 local function throwingRect(min)
 	table.clear(log)
 	TS.try(function()
-		local _attributes = {
+		local _exp = {
 			Rect = Rect.new(min),
 		}
 		local _result = maybeSide
 		if _result ~= nil then
 			_result = _result.run()
 		end
-		React.createElement("frame", _attributes, _result)
+		React.createElement("frame", _exp, _result)
 		table.insert(log, "built")
 	end, function(e)
 		table.insert(log, "threw")
@@ -236,14 +236,14 @@ local noDirection = nil
 local function throwingRay(origin)
 	table.clear(log)
 	TS.try(function()
-		local _attributes = {
+		local _exp = {
 			Ray = Ray.new(origin, noDirection),
 		}
 		local _result = maybeSide
 		if _result ~= nil then
 			_result = _result.run()
 		end
-		React.createElement("frame", _attributes, _result)
+		React.createElement("frame", _exp, _result)
 		table.insert(log, "built")
 	end, function(e)
 		table.insert(log, "threw")
