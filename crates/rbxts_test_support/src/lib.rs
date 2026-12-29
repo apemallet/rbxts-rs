@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// The variable naming the `node_modules` to link.
 pub const NODE_MODULES_VAR: &str = "RBXTS_RS_FIXTURE_NODE_MODULES";
 /// The packages that `node_modules` must have.
-pub const PACKAGES: [&str; 4] = ["compiler-types", "types", "testez", "services"];
+pub const PACKAGES: [&str; 5] = ["compiler-types", "types", "testez", "services", "roact"];
 
 /// Whether `node_modules` has every package of [`PACKAGES`].
 pub fn has_packages(node_modules: &Path) -> bool {
