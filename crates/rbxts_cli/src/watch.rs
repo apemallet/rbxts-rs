@@ -297,7 +297,8 @@ struct Watched {
     reads: Vec<(String, Seen)>,
     /// The program's files with the stamps they were last served with (and their texts' hashes, for stamps not
     /// settled).
-    stamps: Vec<(String, rbxts_project::stamp::FileStamp, Option<u64>)>,
+    /// By path key; a file that several projects' programs hold is there once for each.
+    stamps: FxHashMap<String, Vec<Loaded>>,
     /// The plugins' recorded inputs.
     inputs: inputs::InputWatches,
     /// Path keys of the plugin state files the last committed build left: an event counts when the file no longer
@@ -432,6 +433,32 @@ fn holds_only_own(dir: &Path, own: &Own) -> bool {
     walk(dir, own, &mut files) && files > 0
 }
 
+/// A program file as the last load read it.
+#[derive(Clone, Debug)]
+struct Loaded {
+    /// Its name as the program spells it.
+    path: String,
+    stamp: rbxts_project::stamp::FileStamp,
+    /// Its text's hash, when the stamp is not settled.
+    hash: Option<u64>,
+}
+
+impl Loaded {
+    /// Whether the file on disk is still that one: written at the same time with the same size, and the same text
+    /// where the stamp alone cannot tell (it is not settled, or only the file's metadata changed since).
+    fn is_current(&self) -> bool {
+        let Some(now) = rbxts_project::stamp::stat(&self.path).file() else { return false };
+        match self.hash {
+            None => now.same(&self.stamp),
+            Some(hash) => {
+                now.modified == self.stamp.modified
+                    && now.size == self.stamp.size
+                    && std::fs::read_to_string(&self.path).is_ok_and(|text| rbxts_project::text_hash(&text) == hash)
+            }
+        }
+    }
+}
+
 /// Whether the file at `path` now is the one a load read as `spelled` (its name spelled the same on disk, so not a
 /// case-only rename) with the text `hash` ([`text_hash`]).
 fn same_text(path: &str, spelled: &str, hash: u64) -> bool {
@@ -447,6 +474,22 @@ fn same_text(path: &str, spelled: &str, hash: u64) -> bool {
 }
 
 impl Watched {
+    /// Adds the files of the session's program as it read them.
+    fn add_loaded(&mut self, session: &BuildSession<'_>) {
+        for (path, stamp, hash) in session.loaded_stamps() {
+            self.stamps.entry(key(&path)).or_default().push(Loaded { path, stamp, hash });
+        }
+    }
+
+    /// Whether `path` is a program file that is still as the last load read it (and is not spelled another way: a
+    /// case-only rename is a change).
+    fn is_as_loaded(&self, path: &str, path_key: &str) -> bool {
+        let name = path.rsplit(['/', '\\']).next();
+        self.stamps.get(path_key).is_some_and(|files| {
+            files.iter().all(|file| name == Some(nodepath::basename(&file.path)) && file.is_current())
+        })
+    }
+
     /// Whether an entry of a folder a Rojo resolver searches changes what it finds: a project file, a folder holding
     /// one (created or moved in; a link counts), or a folder a project file the resolvers read was in (removed or
     /// moved away). This watcher's own writes and deletions do not count.
@@ -849,7 +892,7 @@ fn watched_set(session: &BuildSession<'_>) -> Option<Watched> {
             }
         }
     }
-    watched.stamps = session.loaded_stamps();
+    watched.add_loaded(session);
     watched.inputs = inputs::InputWatches::of(session);
     watched.recursive.extend(watched.inputs.recursive.iter().cloned());
     watched.flat.extend(watched.inputs.flat.iter().cloned());
@@ -918,7 +961,7 @@ fn add_referenced_project(watched: &mut Watched, session: &BuildSession<'_>, dir
         watched.add_reads(log, reads, dirs);
     }
     watched.add_rojo_dirs(session.rojo_partitions(), dirs);
-    watched.stamps.extend(session.loaded_stamps());
+    watched.add_loaded(session);
     let inputs = inputs::InputWatches::of(session);
     watched.recursive.extend(inputs.recursive.iter().cloned());
     watched.flat.extend(inputs.flat.iter().cloned());
@@ -947,6 +990,11 @@ fn relevant(path: &str, folder_modify: bool, watched: &Watched, own: &Own) -> bo
     if let Some((spelled, hash)) = watched.texts.get(&k)
         && same_text(path, spelled, *hash)
     {
+        return false;
+    }
+    // a program file as the last load read it: an event that came late (macOS reports a write again after the rebuild
+    // that read it), or one about the file's metadata
+    if !folder_modify && watched.is_as_loaded(path, &k) {
         return false;
     }
     // configs and build inputs first: roblox-ts's watcher checks isConfigPath before its output-path ignore
@@ -1185,9 +1233,6 @@ impl Subscriptions {
     }
 }
 
-/// A program file, with the stamp it was last served with (and its text's hash when the stamp is not settled).
-type Stamp<'a> = (&'a str, rbxts_project::stamp::FileStamp, Option<u64>);
-
 /// Compares a directory watched for the first time with what the build read: what changed there since the build
 /// started raised no event (the watch did not exist yet).
 struct Scan<'a> {
@@ -1197,7 +1242,7 @@ struct Scan<'a> {
     /// What the load read, by the path key of the directory holding it.
     reads: FxHashMap<String, Vec<(&'a str, Seen)>>,
     /// The program's files as parsed, by the path key of their directory.
-    stamps: FxHashMap<String, Vec<Stamp<'a>>>,
+    loaded: FxHashMap<String, Vec<&'a Loaded>>,
     /// Path keys of the directories this watcher wrote into (their modification time is its own).
     own_dirs: FxHashSet<String>,
 }
@@ -1211,14 +1256,14 @@ impl<'a> Scan<'a> {
                 reads.entry(key(parent)).or_default().push((path, *seen));
             }
         }
-        let mut stamps: FxHashMap<String, Vec<Stamp<'_>>> = FxHashMap::default();
-        for (path, stamp, hash) in &watched.stamps {
-            if let Some(parent) = parent_of(path) {
-                stamps.entry(key(parent)).or_default().push((path, *stamp, *hash));
+        let mut loaded: FxHashMap<String, Vec<&Loaded>> = FxHashMap::default();
+        for (path_key, files) in &watched.stamps {
+            if let Some(parent) = parent_of(path_key) {
+                loaded.entry(parent.to_owned()).or_default().extend(files);
             }
         }
         let own_dirs = own.keys().filter_map(|k| parent_of(k).map(str::to_owned)).collect();
-        Scan { watched, since, own, reads, stamps, own_dirs }
+        Scan { watched, since, own, reads, loaded, own_dirs }
     }
 
     /// A file written or created since the build started, or a directory created since (a directory's modification
@@ -1279,15 +1324,10 @@ impl<'a> Scan<'a> {
                 stale.push((*path).to_owned());
             }
         }
-        // the program's files: the stamps they were last served with (a file replaced with an old time), or the
-        // text when the stamp is not settled
-        for (path, stamp, hash) in self.stamps.get(&k).into_iter().flatten() {
-            let same = rbxts_project::stamp::stat(path).file().is_some_and(|now| now.same(stamp))
-                && hash.is_none_or(|hash| {
-                    std::fs::read_to_string(path).is_ok_and(|text| rbxts_project::text_hash(&text) == hash)
-                });
-            if !same {
-                stale.push((*path).to_owned());
+        // the program's files (one replaced by a file with an old time included)
+        for file in self.loaded.get(&k).into_iter().flatten() {
+            if !file.is_current() {
+                stale.push(file.path.clone());
             }
         }
         let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -1440,11 +1480,12 @@ fn watch(
 }
 
 /// Waits for an event that may count, then for the burst to end (each such event restarts the wait); the paths of the
-/// burst as `counted` spells them (`None` for a path that cannot count: its event is dropped), sorted, each flagged when all its events were modifications of an existing directory (see [`relevant`]). A directory
-/// created, moved in or renamed is a plain event (on Windows a directory moved in is one event for the directory).
-/// Whether a path is a directory is looked at once the burst ended, not while it runs: opening a directory being
-/// deleted leaves it pending deletion while the handle is open, and the deleting tool (`npm`, `rm -rf`) failing
-/// on it with EPERM. `None` when the watcher stopped.
+/// burst as `counted` spells them (`None` for a path that cannot count: its event is dropped), sorted, each flagged
+/// when all its events were modifications of an existing directory (see [`relevant`]). A directory created,
+/// moved in or renamed is a plain event (on Windows a directory moved in is one event for the directory). Whether a
+/// path is a directory is looked at once the burst ended, not while it runs: opening a directory being deleted leaves
+/// it pending deletion while the handle is open, and the deleting tool (`npm`, `rm -rf`) failing on it with EPERM.
+/// `None` when the watcher stopped.
 fn collect(
     receiver: &Receiver<notify::Result<Event>>,
     counted: impl Fn(String) -> Option<String>,
@@ -1694,7 +1735,9 @@ mod tests {
     use notify::RecursiveMode;
     use rustc_hash::{FxHashMap, FxHashSet};
 
-    use super::{Subscriptions, Watched, is_under, package_entry_counts, package_root, path_text, relevant};
+    use super::{
+        Loaded, Subscriptions, Watched, is_under, key, package_entry_counts, package_root, path_text, relevant,
+    };
 
     /// Node's en-US `toLocaleTimeString()`: no leading zero, 12 for noon and midnight.
     #[test]
@@ -1905,5 +1948,37 @@ mod tests {
         assert!(!yes("E:/p/sub/x.ts"));
         // a directory's own modification never counts here
         assert!(!relevant("E:/p/node_modules/@rbxts/pkg", true, &w, &own));
+    }
+
+    #[test]
+    fn a_program_file_as_it_was_loaded_starts_nothing() {
+        let dir = std::env::temp_dir().join(format!("rbxts-rs-as-loaded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = path_text(&dir.join("a.ts"));
+        std::fs::write(&path, "export const a = 1;").unwrap();
+        let mut w = Watched::default();
+        w.root_keys.push(key(&path_text(&dir)));
+        let load = |hash| Loaded {
+            path: path.replace('\\', "/"),
+            stamp: rbxts_project::stamp::stat(&path).file().unwrap(),
+            hash,
+        };
+        let one = rbxts_project::text_hash("export const a = 1;");
+        for hash in [None, Some(one)] {
+            w.stamps.insert(key(&path), vec![load(hash)]);
+            assert!(!relevant(&path, false, &w, &Default::default()), "{hash:?}");
+        }
+        // the same size and time with another text, a write, another spelling, and the file gone
+        w.stamps.insert(key(&path), vec![load(Some(one + 1))]);
+        assert!(relevant(&path, false, &w, &Default::default()));
+        w.stamps.insert(key(&path), vec![load(Some(one))]);
+        std::fs::write(&path, "export const a = 22;").unwrap();
+        assert!(relevant(&path, false, &w, &Default::default()));
+        w.stamps.insert(key(&path), vec![load(None)]);
+        w.stamps.get_mut(&key(&path)).unwrap()[0].path = path_text(&dir.join("A.ts"));
+        assert!(relevant(&path, false, &w, &Default::default()));
+        w.stamps.insert(key(&path), vec![load(None)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(relevant(&path, false, &w, &Default::default()));
     }
 }
