@@ -3,6 +3,7 @@
 //! path translator (`path_translator`) and roblox-ts's checks, shared with plugins as `ProjectServices`.
 #![warn(missing_docs)]
 
+mod compiler_types;
 pub mod graph;
 pub mod links;
 pub mod nodepath;
@@ -239,12 +240,9 @@ pub struct LoadLogs {
     pub program: Arc<ReadLog>,
 }
 
-/// A file system that records what is read through it in `log`, when there is one.
-fn recording_fs(log: Option<&Arc<ReadLog>>) -> Arc<dyn FS> {
-    match log {
-        Some(log) => Arc::new(read_log::RecordingFs { inner: bundled::wrap_fs(osvfs::fs()), log: Arc::clone(log) }),
-        None => Arc::new(bundled::wrap_fs(osvfs::fs())),
-    }
+/// The project's file system, recording what is read through it in `log`, when there is one.
+fn project_fs(log: Option<&Arc<ReadLog>>) -> Arc<dyn FS> {
+    Arc::new(read_log::ProjectFs { inner: bundled::wrap_fs(osvfs::fs()), log: log.map(Arc::clone) })
 }
 
 /// rbxts-rs: TypeScript 5's context sensitivity for the function expressions and object literal methods of `file`.
@@ -305,8 +303,8 @@ pub fn load_cached(
     use_tsrs_fast_preset();
     let cwd = tspath::normalize_path(&opts.cwd);
     let reads = logs.map(|logs| Arc::clone(&logs.program));
-    let fs = recording_fs(reads.as_ref());
-    let config_fs = recording_fs(logs.map(|logs| &logs.config));
+    let fs = project_fs(reads.as_ref());
+    let config_fs = project_fs(logs.map(|logs| &logs.config));
     let host: &'static ConfigHost = Box::leak(Box::new(ConfigHost { fs: config_fs, cwd: cwd.clone() }));
 
     let start = Instant::now();
@@ -438,7 +436,7 @@ impl Project {
     pub fn reparse_config(&self, log: &Arc<ReadLog>) -> bool {
         // leaked, as a load's is (the parse wants a host for the process): the caller empties the log it replaces
         let host: &'static ConfigHost =
-            Box::leak(Box::new(ConfigHost { fs: recording_fs(Some(log)), cwd: self.cwd.clone() }));
+            Box::leak(Box::new(ConfigHost { fs: project_fs(Some(log)), cwd: self.cwd.clone() }));
         let Ok(parsed) = parse_config(&self.tsconfig, self.checkers, host) else { return false };
         // the options too
         let same_options = match (parsed.compiler_options(), self.config.compiler_options()) {

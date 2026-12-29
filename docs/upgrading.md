@@ -15,10 +15,9 @@ follows TypeScript 7.1"). A project made by `npx rbxtsc init` needs these change
 - **`rootDir`:** set it. Without it, TypeScript 7 lays the outputs out under the tsconfig's folder and refuses sources
   with another common folder (TS5011), which a `rootDirs` project meets.
 - **Removed options:** delete `downlevelIteration` (TS5102) and any other option TypeScript 7 reports as removed.
-- **`@rbxts/compiler-types`:** TypeScript 7 needs the 3-parameter iterables (design.md §5). The published
-  package has 1-parameter `Iterable`, `IterableIterator`, `AsyncIterable` and `AsyncIterableIterator`, and with them
-  `for…of` and spread over anything but an array do not type-check. Until a fixed package is published, patch
-  `node_modules/@rbxts/compiler-types/types/Iterable.d.ts` as `tools/test-packages/patch-iterables.mjs` does.
+- **`@rbxts/compiler-types`:** nothing to change. TypeScript 7 needs iterables with three type parameters, which the
+  published package doesn't have; rbxtsc adds them as it reads the package. Another TypeScript 7, such as an editor's,
+  still reports loops over anything but an array.
 
 rbxtsc prints errors in TypeScript 7's layout: pretty (colours, code frames, a summary) on a terminal, and plain
 `file(line,col): error TSnnnn: message` lines when piped or with `NO_COLOR` (`FORCE_COLOR` overrides), as `tsc` does.
