@@ -509,6 +509,8 @@ mod tests {
         let program = vec![(at("a.ts"), stamp(&at("a.ts")))];
         assert_eq!(check(&program), Recheck::Same { changed: Vec::new() });
         let before = std::fs::metadata(at("a.ts")).unwrap().modified().unwrap();
+        // the stamp is said to be settled, so the change has to come in a later tick of the file system's clock
+        std::thread::sleep(std::time::Duration::from_millis(50));
         std::fs::write(at("a.ts"), "export const a = 2;").unwrap();
         std::fs::File::options().write(true).open(at("a.ts")).unwrap().set_modified(before).unwrap();
         assert_eq!(check(&program), Recheck::Same { changed: vec![at("a.ts")] });
