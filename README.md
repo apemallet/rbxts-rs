@@ -7,9 +7,13 @@ Rust that register them. Flamework's transformer is one such plugin: `flamework_
 in their own repository, [flamework-rs](https://github.com/rbxts-rs/flamework-rs), which depends on this one by
 release tag.
 
-rbxts-rs is a base to fork, not a product: there are no support promises. It has
-[releases](https://github.com/rbxts-rs/rbxts-rs/releases) with prebuilt Windows x64 binaries, and projects pin an exact
-version; take a release or a rev and change what you need.
+This is a maintained fork of [rbxts-rs/rbxts-rs](https://github.com/rbxts-rs/rbxts-rs), which its author offers as a
+base to fork. Something broken or missing? Open an [issue](https://github.com/apemallet/rbxts-rs/issues) or a pull
+request.
+
+The fork has no releases of its own yet, so the downloads and versions below are still the original's. Its
+[releases](https://github.com/rbxts-rs/rbxts-rs/releases) have prebuilt Windows x64 binaries, and projects pin an exact
+version.
 
 **Starting a new project:** [rbxts-rs/template](https://github.com/rbxts-rs/template) is a minimal game on rbxts-rs
 (TypeScript 7, Rojo); for Flamework, [rbxts-rs/flamework-template](https://github.com/rbxts-rs/flamework-template).
