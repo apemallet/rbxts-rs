@@ -611,12 +611,9 @@ impl Project {
     /// resolution when the file imports it, else a resolver with the program's options.
     pub fn resolve_module(&self, specifier: &str, from: P<SourceFile>) -> Option<ResolvedModuleInfo> {
         let mode = self.program.get_default_resolution_mode_for_file(from);
-        if let Some(resolved) = self.program.get_resolved_module(from, specifier, mode).filter(|r| r.is_resolved()) {
-            return Some(ResolvedModuleInfo {
-                file_name: resolved.resolved_file_name.to_owned(),
-                is_external_library_import: resolved.is_external_library_import,
-                package_name: (!resolved.package_id.name.is_empty()).then(|| resolved.package_id.name.to_owned()),
-            });
+        let resolved = self.program.get_resolved_module(from, specifier, mode);
+        if let Some(resolved) = resolved.and_then(|r| ResolvedModuleInfo::of(&r)) {
+            return Some(resolved);
         }
         self.module_resolver().resolve(specifier, from.get().file_name(), mode)
     }

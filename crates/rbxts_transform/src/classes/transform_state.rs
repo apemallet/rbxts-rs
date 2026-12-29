@@ -19,7 +19,6 @@ use crate::shared::diagnostics::{errors, internal_error, warnings};
 use crate::util::create_get_service::create_get_service;
 use crate::util::expression_chain::property_access_expression_chain;
 use crate::util::get_block_comment_text::get_block_comment_text;
-use crate::util::symlink_cache::SymlinkedDirectories;
 use crate::util::traversal::{get_module_ancestor, skip_upwards};
 
 /// `TryUses`
@@ -358,43 +357,6 @@ impl<'a> TransformState<'a> {
         let module_symbol = self.get_module_symbol_from_node(value_declaration);
         let alias = self.get_module_exports_alias_map(module_symbol).get(&id_symbol).cloned()?;
         Some(create::computed_index(self.get_module_id_from_symbol(module_symbol).into(), alias))
-    }
-
-    /// `guessVirtualPath`: the path a file has through a symlinked (or junctioned) directory the program resolved
-    /// through, from its real path. Module resolution gives packages under a linked `node_modules`, or linked packages
-    /// inside it, their real paths; imports need the `node_modules` ones.
-    ///
-    /// rbxts-rs: the map is TypeScript 5's, rebuilt from the program's resolutions ([`SymlinkedDirectories`]), not
-    /// tsrs's TypeScript 7 symlink cache.
-    pub fn guess_virtual_path(&mut self, fs_path: &str) -> Option<String> {
-        use rbxts_project::nodepath;
-        let program = self.program;
-        let reverse_symlink_map = match &self.multi_transform_state.symlinked_directories {
-            Some((for_program, map)) if std::ptr::eq(*for_program, program) => Rc::clone(map),
-            _ => {
-                let map = Rc::new(SymlinkedDirectories::new(program));
-                self.multi_transform_state.symlinked_directories = Some((program, Rc::clone(&map)));
-                map
-            }
-        };
-        let cwd = program.get_current_directory();
-        let case_sensitive = program.use_case_sensitive_file_names();
-
-        let original = fs_path;
-        let mut fs_path = fs_path.to_owned();
-        loop {
-            // reverseSymlinkMap always has trailing slashes, as it is constructed from `SymlinkedDirectory.real`
-            let parent = tsrs_core::tspath::ensure_trailing_directory_separator(nodepath::dirname(&fs_path));
-            if fs_path == parent {
-                break;
-            }
-            fs_path = parent;
-            let key = tsrs_core::tspath::to_path(&fs_path, cwd, case_sensitive);
-            if let Some(symlink) = reverse_symlink_map.first_symlink(&key) {
-                return Some(nodepath::join(&[symlink, &nodepath::relative(&fs_path, original)]));
-            }
-        }
-        None
     }
 
     /// `setClassElementObjectKey`

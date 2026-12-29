@@ -8,9 +8,8 @@
 //!   referenced project, errors, new and deleted files, hand-deleted outputs, a referenced tsconfig edit, projects
 //!   skipped while not dirty, edits made while a reference fails); `midsolution.script.json` on
 //!   `tests/watch_fixtures/midsolution`: the same through a solution config in the middle of the graph;
-//! - `baseurl`, `rootdirs` and `autolinks` (`.script.json` on the fixtures of those names): `paths` in place of
-//!   `baseUrl` (and `baseUrl` itself, TS5102), `rootDirs` with `rootDir` (and without, TS5011), and a package linked
-//!   into the type root under several names with `"types": ["*"]`;
+//! - `baseurl` and `rootdirs` (`.script.json` on the fixtures of those names): `paths` in place of
+//!   `baseUrl` (and `baseUrl` itself, TS5102), `rootDirs` with `rootDir` (and without, TS5011);
 //! - the kept-`Shared` contract, with a plugin that counts its `setup` and `rebuild_start` calls;
 //! - the clean of a declaration build over a used output directory, against roblox-ts's keep set, with a junction.
 //!
@@ -312,16 +311,6 @@ fn base_url_rebuilds_as_clean_builds() {
 fn root_dirs_rebuild_as_clean_builds() {
     run_fixture("rootdirs", "rootdirs", &[], false);
     run_fixture("rootdirs", "rootdirs-inc", &[], true);
-}
-
-/// A package linked into the type root under several names, with `"types": ["*"]` (`autolinks.script.json`): the
-/// import goes through the first link in the type root's order, and through the next one when that link goes, through
-/// a new one that sorts first, and through the package's own path when none is left.
-#[test]
-fn type_root_links_rebuild_as_clean_builds() {
-    let copy = &["src", "packages", "tsconfig.json", "default.project.json", "package.json"];
-    run_fixture_copying("autolinks", "autolinks", &[], false, copy);
-    run_fixture_copying("autolinks", "autolinks-inc", &[], true, copy);
 }
 
 #[test]

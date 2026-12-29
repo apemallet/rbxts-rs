@@ -1,11 +1,13 @@
-//! `util/createImportExpression.ts` and `util/getSourceFileFromModuleSpecifier.ts`: `TS.import(script, …)` paths
+//! `util/createImportExpression.ts` and `util/resolveModuleSpecifier.ts`: `TS.import(script, …)` paths
 //! from the Rojo tree.
 
 use rbxts_luau::{Expr, create, globals};
 use rbxts_project::{
-    FileRelation, NetworkType, ProjectType, RbxPath, RbxType, RelativeRbxPathPart, RojoResolver, nodepath,
+    FileRelation, NetworkType, ProjectType, RbxPath, RbxType, RelativeRbxPathPart, ResolvedModuleInfo, RojoResolver,
+    nodepath,
 };
-use tsrs_ast::{Kind, Node, SourceFile};
+use tsrs_ast::{Node, SourceFile};
+use tsrs_compiler::Program;
 use tsrs_core::P;
 
 use crate::classes::transform_state::TransformState;
@@ -15,50 +17,34 @@ use crate::util::create_get_service::create_get_service;
 use crate::util::expression_chain::property_access_expression_chain;
 use crate::util::traversal::source_file_of;
 
-/// `getSourceFileFromModuleSpecifier`
-pub fn get_source_file_from_module_specifier(
-    state: &mut TransformState<'_>,
+/// The program's file for a resolved module: for a source file of a referenced project, the declarations built from it.
+pub fn program_file(program: &'static Program, resolved_file_name: &str) -> Option<P<SourceFile>> {
+    program.get_source_file(resolved_file_name).or_else(|| {
+        let redirect = program.get_parse_file_redirect(resolved_file_name);
+        if redirect.is_empty() { None } else { program.get_source_file(&redirect) }
+    })
+}
+
+/// `resolveModuleSpecifier`: what the program resolved the specifier to, or a resolution of its own for a module that
+/// no import of this file names (`$getModuleTree`), and the program's file for it, whose name it has. `None` when the
+/// module is not in the program.
+pub fn resolve_module_specifier(
+    state: &TransformState<'_>,
     module_specifier: P<Node>,
-) -> Option<P<SourceFile>> {
-    let symbol = state
-        .checker
-        .get_symbol_at_location_exported(module_specifier)
-        .or_else(|| state.checker.resolve_external_module_name_exported(module_specifier, None));
-    if let Some(symbol) = symbol {
-        let declaration = symbol.value_declaration();
-        if let Some(declaration) = declaration
-            && declaration.kind() == Kind::ModuleDeclaration
-            && let Some(name) = declaration.name()
-            && tsrs_ast::is_string_literal_like(name)
-        {
-            let source_file = source_file_of(module_specifier);
-            let mode = state.program.get_mode_for_usage_location(source_file, name);
-            if let Some(resolved) = state.program.get_resolved_module(source_file, name.text(), mode)
-                && resolved.is_resolved()
-            {
-                return state.program.get_source_file(resolved.resolved_file_name);
-            }
-        }
-        if let Some(declaration) = declaration
-            && declaration.kind() == Kind::SourceFile
-        {
-            return Some(declaration.as_source_file_p());
-        }
+) -> Option<(ResolvedModuleInfo, P<SourceFile>)> {
+    if !tsrs_ast::is_string_literal_like(module_specifier) {
+        return None;
     }
-    // Fallback for $getModuleTree when module is not referenced by any regular import
-    if tsrs_ast::is_string_literal_like(module_specifier) {
-        let source_file = source_file_of(module_specifier);
-        let program = state.program;
-        let resolver = state.module_resolver;
+    let source_file = source_file_of(module_specifier);
+    let resolved = state.program.get_resolved_module_from_module_specifier(source_file, module_specifier);
+    let resolved = resolved.and_then(|resolved| ResolvedModuleInfo::of(&resolved)).or_else(|| {
         // `ts.resolveModuleName` is called without a resolution mode; with no mode tsrs picks the same conditions
         // (e.g. "import" under bundler) as TypeScript
-        if let Some(resolved) =
-            resolver.resolve(module_specifier.text(), source_file.get().file_name(), tsrs_core::RESOLUTION_MODE_NONE)
-        {
-            return program.get_source_file(&resolved.file_name);
-        }
-    }
-    None
+        let containing_file = source_file.get().file_name();
+        state.module_resolver.resolve(module_specifier.text(), containing_file, tsrs_core::RESOLUTION_MODE_NONE)
+    })?;
+    let module_file = program_file(state.program, &resolved.file_name)?;
+    Some((ResolvedModuleInfo { file_name: module_file.get().file_name().to_owned(), ..resolved }, module_file))
 }
 
 /// `ts.isInsideNodeModules`: a `node_modules` path component.
@@ -148,18 +134,17 @@ fn get_node_modules_import_parts(
     source_file: P<SourceFile>,
     module_specifier: P<Node>,
     module_out_path: &str,
-    module_filename: &str,
+    resolved: &ResolvedModuleInfo,
 ) -> Vec<Expr> {
     // rbxts-rs: any `node_modules` that a type root is in, where roblox-ts knows only the project's own
     let Some((package_dir, module_scope)) = state.services.package_dir_and_scope(module_out_path) else {
         let node_modules_path = &state.services.data.node_modules_path;
         let relative_path = nodepath::relative(node_modules_path, module_out_path);
-        let virtual_path = state.guess_virtual_path(module_filename);
         state.add_diagnostic(errors::failed_symlink_resolve(
             module_specifier,
             node_modules_path,
-            module_filename,
-            virtual_path.as_deref(),
+            &resolved.file_name,
+            resolved.original_path.as_deref(),
             &relative_path,
         ));
         return vec![Expr::None];
@@ -275,42 +260,23 @@ pub fn get_import_parts(
     source_file: P<SourceFile>,
     module_specifier: P<Node>,
 ) -> Vec<Expr> {
-    let Some(module_file) = get_source_file_from_module_specifier(state, module_specifier) else {
+    let Some((resolved, _)) = resolve_module_specifier(state, module_specifier) else {
         state.add_diagnostic(errors::no_module_specifier_file(module_specifier));
         return vec![Expr::None];
     };
-    get_import_parts_of_file(state, source_file, module_file, module_specifier)
+    get_import_parts_of(state, source_file, &resolved, module_specifier)
 }
 
-/// rbxts-rs: the part of `getImportParts` once the module file is known. `module_specifier` is where diagnostics go:
-/// the specifier, or for a plugin's `import_named` the node the plugin was dispatched at.
-pub fn get_import_parts_of_file(
+/// The part of `getImportParts` once the module is resolved. `module_specifier` is where diagnostics go: the specifier,
+/// or for a plugin's `import_named` the node the plugin was dispatched at (its module may not be in the program).
+fn get_import_parts_of(
     state: &mut TransformState<'_>,
     source_file: P<SourceFile>,
-    module_file: P<SourceFile>,
+    resolved: &ResolvedModuleInfo,
     module_specifier: P<Node>,
 ) -> Vec<Expr> {
-    let module_file_name = module_file.get().file_name().to_owned();
-    let is_json = tsrs_ast::is_json_source_file(module_file);
-    get_import_parts_of_path(state, source_file, &module_file_name, None, is_json, module_specifier)
-}
-
-/// rbxts-rs: the part of `getImportParts` once the module file's name is known, for a module file that may not be in
-/// the program (a plugin's `import_named` of a module no program file imports, which TypeScript 5's re-created
-/// program would have resolved and added). `virtual_path` is the path through a symlink the resolution went through
-/// (its `originalPath`), when there was one; else the program's symlinks give it (`guessVirtualPath`).
-pub fn get_import_parts_of_path(
-    state: &mut TransformState<'_>,
-    source_file: P<SourceFile>,
-    module_file_name: &str,
-    virtual_path: Option<String>,
-    is_json: bool,
-    module_specifier: P<Node>,
-) -> Vec<Expr> {
-    let module_file_name = module_file_name.to_owned();
-    let virtual_path = virtual_path
-        .or_else(|| state.guess_virtual_path(&module_file_name))
-        .unwrap_or_else(|| module_file_name.clone());
+    // several links can lead to the same source file, so keep the path used by this import
+    let virtual_path = resolved.original_path.as_ref().unwrap_or(&resolved.file_name).clone();
     let reference_path = if state.services.project_reference_paths.is_empty() {
         None
     } else {
@@ -323,7 +289,7 @@ pub fn get_import_parts_of_path(
         let mapped_path = state.services.node_modules_main_for(&virtual_path).map(str::to_owned);
         let module_out_path =
             state.services.path_translator.get_import_path(mapped_path.as_deref().unwrap_or(&virtual_path), true);
-        get_node_modules_import_parts(state, source_file, module_specifier, &module_out_path, &module_file_name)
+        get_node_modules_import_parts(state, source_file, module_specifier, &module_out_path, resolved)
     } else {
         let is_reference = reference_path.is_some();
         let mut module_out_path =
@@ -338,7 +304,7 @@ pub fn get_import_parts_of_path(
                 module_out_path = format!("{}{ext}", &virtual_path[..virtual_path.len() - ".d.ts".len()]);
             } else {
                 // TypeScript rejects non-declaration source files outside rootDir before this transform
-                assert!(is_json, "a source outside the root is JSON");
+                assert!(resolved.file_name.ends_with(".json"), "a source outside the root is JSON");
                 module_out_path = virtual_path.clone();
             }
         }
@@ -353,31 +319,15 @@ pub fn get_import_parts_of_path(
     }
 }
 
-/// rbxts-rs: `createImportExpression` for a module file that no specifier node names (`import_named`), with
-/// diagnostics at `at`.
-pub fn create_import_expression_of_file(
+/// rbxts-rs: `createImportExpression` for a module that no specifier node names (`import_named`), with diagnostics at
+/// `at`.
+pub fn create_import_expression_of(
     state: &mut TransformState<'_>,
     source_file: P<SourceFile>,
-    module_file: P<SourceFile>,
+    resolved: &ResolvedModuleInfo,
     at: P<Node>,
 ) -> Expr {
-    let mut parts = get_import_parts_of_file(state, source_file, module_file, at);
-    parts.insert(0, globals::script());
-    let callee = state.ts(at, "import");
-    create::call(callee, parts)
-}
-
-/// rbxts-rs: [`create_import_expression_of_file`] for a module file that is not in the program
-/// ([`get_import_parts_of_path`]).
-pub fn create_import_expression_of_path(
-    state: &mut TransformState<'_>,
-    source_file: P<SourceFile>,
-    module_file_name: &str,
-    virtual_path: Option<String>,
-    at: P<Node>,
-) -> Expr {
-    let is_json = module_file_name.ends_with(".json");
-    let mut parts = get_import_parts_of_path(state, source_file, module_file_name, virtual_path, is_json, at);
+    let mut parts = get_import_parts_of(state, source_file, resolved, at);
     parts.insert(0, globals::script());
     let callee = state.ts(at, "import");
     create::call(callee, parts)

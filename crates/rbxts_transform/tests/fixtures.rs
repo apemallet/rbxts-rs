@@ -61,22 +61,12 @@
 //! - `junction`: static and dynamic imports of packages behind junctions (symlinks elsewhere): `@rbxts/services`
 //!   in the shared `node_modules`, and `@rbxts/greeter` (the fixture's `packages/greeter`) outside any
 //!   `node_modules`, with either the packages or the whole `node_modules` linked. Imports keep their `node_modules`
-//!   paths, as with stock roblox-ts (`guessVirtualPath`).
-//! - `junction_automatic_types`: a package imported by relative path and linked into the type root several times,
-//!   with `"types": ["*"]` (TypeScript 7's way to every type root package, stock's rule without `types`): every type
-//!   root package is an automatic type directive, met in the type root's directory order, so the import goes through
-//!   the first link (`alpha`).
-//! - `junction_augmentation`: a module augmentation of a linked package, first in root order: its resolution counts
-//!   like an import's, so another file's import through a second link to the package goes through the augmented one.
-//! - `junction_interleaved_imports`, `junction_interleaved_type_refs`: a file's resolutions (imports, or
-//!   `/// <reference types>`) all come before those of the files it reaches, so of two links to one package the one
-//!   the file names wins over the one its dependency names.
+//!   paths.
 //! - `junction_relative_dependency`: a package imported by relative path while also linked into `node_modules` as a
-//!   dependency: TypeScript 5 learns links from resolutions only, so the import keeps the package's own path.
-//! - `junction_two_links`: two links to one package: imports of both go through the one TypeScript 5 met first.
+//!   dependency: the import keeps the package's own path.
+//! - `junction_two_links`: two links to one package: each import goes through the link that it names.
 //! - `junction_workspace`: a bun / pnpm isolated workspace (`packages/game` and its sibling `packages/core`, both
-//!   linking `@rbxts/services` from `node_modules/.store`): the first link met is game's own.
-//!   `junction_workspace_core_first` imports `core` before `services`: game's link still comes first.
+//!   linking `@rbxts/services` from `node_modules/.store`): imports go through game's own link.
 //! - `hoisted_workspace`: a workspace with its packages in the root's `node_modules`, which the game's `typeRoots` name:
 //!   as bun and npm install it (`hoisted`), and with pnpm's links in each project beside them (`linked`). roblox-ts
 //!   refuses both, so `expected/` is rbxts-rs's. `preserved_links_workspace`: the same with `preserveSymlinks`, where a
@@ -465,26 +455,6 @@ fn junction() {
 }
 
 #[test]
-fn junction_augmentation() {
-    check("junction_augmentation");
-}
-
-#[test]
-fn junction_interleaved_imports() {
-    check("junction_interleaved_imports");
-}
-
-#[test]
-fn junction_interleaved_type_refs() {
-    check("junction_interleaved_type_refs");
-}
-
-#[test]
-fn junction_workspace_core_first() {
-    check("junction_workspace_core_first");
-}
-
-#[test]
 fn preserved_links_workspace() {
     check("preserved_links_workspace");
 }
@@ -492,11 +462,6 @@ fn preserved_links_workspace() {
 #[test]
 fn hoisted_workspace() {
     check("hoisted_workspace");
-}
-
-#[test]
-fn junction_automatic_types() {
-    check("junction_automatic_types");
 }
 
 #[test]

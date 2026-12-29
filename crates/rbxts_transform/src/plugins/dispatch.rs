@@ -25,7 +25,7 @@ use crate::classes::transform_state::TransformState;
 use crate::nodes::statements::transform_import_declaration::transform_import_declaration;
 use crate::nodes::statements::transform_import_equals_declaration::transform_import_equals_declaration;
 use crate::nodes::transform_optional_chain::{ChainItem, ChainItemKind, transform_chain_item};
-use crate::util::create_import_expression::{create_import_expression_of_file, create_import_expression_of_path};
+use crate::util::create_import_expression::{create_import_expression_of, program_file};
 use crate::util::symbols::is_used_as_statement;
 use crate::util::traversal::{has_syntactic_modifier, skip_downwards, skip_upwards};
 use crate::util::wrap_expression_statement::wrap_expression_statement;
@@ -2012,34 +2012,29 @@ fn find_user_import(state: &TransformState<'_>, specifier: &str, export: &str) -
     None
 }
 
-/// Where `specifier` resolves from the file (`import_named`): the module and its source file when a program file
-/// imports it; an error for a specifier that does not resolve, or resolves to a source file of no program file
+/// Where `specifier` resolves from the file (`import_named`), with the name of the program's file when it holds the
+/// module; an error for a specifier that does not resolve, or resolves to a source file of no program file
 /// outside the source root.
-fn import_target(
-    state: &TransformState<'_>,
-    host: &PluginHost,
-    specifier: &str,
-) -> Result<(ResolvedModuleInfo, Option<P<SourceFile>>), String> {
+fn import_target(state: &TransformState<'_>, host: &PluginHost, specifier: &str) -> Result<ResolvedModuleInfo, String> {
     let file = state.source_file;
-    let resolved = host
+    let mut resolved = host
         .resolve_module(specifier, file.get().file_name())
         .ok_or_else(|| format!("import_named: `{specifier}` cannot be resolved from {}", file.get().file_name()))?;
-    // A module no program file imports is not in the program. TypeScript 5's roblox-ts compiles a TS transformer's
-    // output in a program made again from the printed files, where the transformer's import adds it, so the import
-    // is made from the resolved path (no user import can name it to be reused).
-    let module_file = state.program.get_source_file(&resolved.file_name);
-    if module_file.is_none()
-        && !tsrs_core::tspath::is_declaration_file_name(&resolved.file_name)
+    if let Some(module_file) = program_file(state.program, &resolved.file_name) {
+        resolved.file_name = module_file.get().file_name().to_owned();
+    } else if !tsrs_core::tspath::is_declaration_file_name(&resolved.file_name)
         && !resolved.file_name.ends_with(".json")
         && !rbxts_project::setup::is_path_descendant_of(&resolved.file_name, &state.services.path_translator.root_dir)
     {
+        // any other module that no program file imports is imported by its resolved path, as TypeScript 5's
+        // roblox-ts does: it compiles a transformer's output in a program made again from the printed files
         return Err(format!(
             "import_named: `{specifier}` resolves to {}, a source file outside the source root that is not in the \
              program",
             resolved.file_name
         ));
     }
-    Ok((resolved, module_file))
+    Ok(resolved)
 }
 
 /// `import_named`: the value of `export` from `specifier`, imported once per file. A user's named import of the same
@@ -2095,7 +2090,7 @@ pub(crate) fn import_named(
         return Ok(value);
     }
     let file = state.source_file;
-    let (resolved, module_file) = match target {
+    let resolved = match target {
         Some(target) => target,
         None => import_target(state, host, specifier)?,
     };
@@ -2108,13 +2103,7 @@ pub(crate) fn import_named(
         temp_id(state.plugin_file.seam_hint(file, export)).into()
     };
     state.plugin_file.import_names.insert(export.to_owned());
-    let import = match module_file {
-        Some(module_file) => create_import_expression_of_file(state, file, module_file, anchor),
-        None => {
-            let virtual_path = host.resolved_original_path(specifier, file.get().file_name());
-            create_import_expression_of_path(state, file, &resolved.file_name, virtual_path, anchor)
-        }
-    };
+    let import = create_import_expression_of(state, file, &resolved, anchor);
     // the import's local, and the module's when a second import from its path shares the declaration
     let same_path = state.plugin_file.imports.iter().filter(|i| i.specifier == specifier).count();
     state.plugin_file.main_chunk_locals += if same_path == 1 { 2 } else { 1 };

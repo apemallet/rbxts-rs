@@ -39,7 +39,6 @@ rbxts-rs used to emulate three TypeScript 5 tsconfig behaviours. They are gone; 
 | Layer | What it changes | Why it stays |
 |---|---|---|
 | `mark_ts5_context_sensitive_functions` (`rbxts_project`), read by `util/is_method.rs` | a function expression's or object literal method's contextual `this`: `function(self)` or `function()` in Luau, and the overload chosen | the Luau calling convention, which must match the Luau a callback slot expects (a stock-compiled package's included) |
-| `util/symlink_cache.rs`, with its type-root order | which link to a package an import goes through: the `require` path | runtime paths |
 | `build/transform_order.rs` | the order files are transformed and reported in (`FileIndex`) | plugin API (Flamework's ids and `flamework.build`); roblox-ts's own algorithm |
 | Export order (`TransformState::get_module_exports`) | the order of export tables | tsrs's own symbol-table order, no code of ours; the insertion order can reach runtime through `pairs` |
 
@@ -273,8 +272,7 @@ against 254 MiB.
 The move from tsrs3 to v7.1.0-beta.tsrs4 (fork branch `rbxts-fork-7.1.0-beta.tsrs4`) needed one change in rbxts-rs's
 code (the triple-slash copy below), kept Rust 1.100.0 and changed no output. Its 20 commits are bug fixes plus
 `--showConfig` for tsrs's own CLI; the checker, parser, printer and scanner are untouched. What reaches rbxts-rs:
-- **Paths and module resolution:** triple-slash and reference paths go through `resolve_file` (#1057; rbxts-rs's
-  copy for the symlink cache, `util/symlink_cache.rs`, follows), drive roots and type-root names ending in a
+- **Paths and module resolution:** triple-slash and reference paths go through `resolve_file` (#1057), drive roots and type-root names ending in a
   separator no longer panic (#1007, #1008), wildcard type roots are listed through the compiler host (#1048, a panic
   with project references), directory-only candidates outside the type roots follow Go (#1049), a package's
   sub-module ID is set only for files inside it (#1038), and the module-specifier generator no longer panics on a
@@ -424,18 +422,6 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
   (TypeScript ce30dd50a5, "Ban network paths wholesale": a network path can authenticate to an arbitrary host), so
   rbxtsc reports `TS5083: Cannot read file` for the tsconfig. On tsrs 0.18 such a build failed too, later
   (`MacroManager could not find symbol for Promise`). Build from a local path or a mapped drive letter.
-- **Declaration-emit symlinks.** With `declaration: true`, TypeScript 5's pre-emit diagnostics run the declaration
-  emitter, and when it needs an `import("…")` specifier for a type from another module, its module-specifier code
-  (`getAllModulePathsWorker`) resolves every runtime dependency (`dependencies`, `peerDependencies`,
-  `optionalDependencies`) of the importing file's `package.json` and adds their links to the program's symlink cache.
-  roblox-ts's `guessVirtualPath` reads that cache, so from then on (in transform order) an import of a package's real
-  path, a relative import or a `paths` alias into a sibling package that is also a linked dependency, goes through
-  `node_modules` (`include/node_modules/@scope/pkg`). rbxts-rs's symlink map (`util/symlink_cache.rs`) is built from
-  the program's resolutions only, as TypeScript 5's cache starts out, so such an import keeps the package's own path
-  (`packages/pkg`). Not modelled: rbxts-rs runs tsrs's declaration diagnostics and emit, but tsrs's specifier
-  lookups do not reach rbxts-rs's symlink map, and reproducing when the emitter asks for a specifier would mean
-  tracking it for every file. To get the `node_modules` path in both, import
-  the package by its name. (Probe: a relative import of a sibling `file:` dependency, with a declaration build.)
 - **Grammar errors TypeScript 7 added.** TypeScript 7's checker reports some grammar errors TypeScript 5.9 does not,
   for example `error TS18064: Private identifiers cannot be used in destructuring patterns.` (`const { #x: v } = obj`).
   A file with one fails to build in rbxts-rs, where stock roblox-ts reports its own diagnostic for the construct when

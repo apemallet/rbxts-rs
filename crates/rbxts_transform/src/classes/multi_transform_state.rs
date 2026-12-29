@@ -12,7 +12,6 @@ use tsrs_core::P;
 
 use crate::classes::diagnostic_service::ReportOnce;
 use crate::util::evaluation::bindings::BindingUsage;
-use crate::util::symlink_cache::SymlinkedDirectories;
 
 /// `MultiTransformState`. Type classifications stay valid for the compilation; emitted AST facts can still change.
 #[derive(Default)]
@@ -53,9 +52,6 @@ pub struct MultiTransformState {
     pub packages_in_type_roots: FxHashMap<String, Option<String>>,
     /// rbxts-rs: the checker's emit resolver, made on first use ([`MultiTransformState::emit_resolver`]).
     emit_resolver: Option<P<EmitResolver>>,
-    /// rbxts-rs: TypeScript 5's symlinked directories by real path for `guessVirtualPath`, and the program they are
-    /// for, made on first use.
-    pub symlinked_directories: Option<(&'static tsrs_compiler::Program, Rc<SymlinkedDirectories>)>,
 }
 
 impl MultiTransformState {
