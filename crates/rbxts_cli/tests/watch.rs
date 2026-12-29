@@ -552,6 +552,50 @@ fn package_files_in_subfolders_late_or_old_are_seen() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A folder above the project that something else keeps writing to (it is watched: a `node_modules` appearing there
+/// would resolve the import) does not hold a rebuild back.
+#[test]
+fn a_busy_folder_above_the_project_delays_no_rebuild() {
+    let Some((base, root, links)) = linked_project("busy") else { return };
+    write(&root.join("src/shared/busy.ts"), "import { v } from \"@rbxts/busy\";\n\nexport const w = v.size();\n");
+    let watcher = start(&root);
+    assert_eq!(watcher.build_end(0)["ok"], false, "the package is missing");
+
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            // well within the debounce, for longer than the test waits
+            for i in 0.. {
+                if done.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let _ = std::fs::write(base.join(format!("busy-{}", i % 2)), "x");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let package = root.join("node_modules/@rbxts/busy");
+        write(&package.join("package.json"), &package_json("busy"));
+        write(&package.join("out/index.d.ts"), "export declare const v: Array<number>;\n");
+        write(&package.join("out/init.lua"), "return { v = {} }\n");
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut ok = false;
+        while !ok
+            && let Ok(event) =
+                watcher.events.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            ok = event["event"] == "build-end" && event["ok"] == true;
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(ok, "no rebuild within 20 s while the folder above the project is written to");
+    });
+
+    for link in links {
+        unlink(&link);
+    }
+    drop(watcher);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// node_modules removed (`npm ci`, `rm -rf node_modules`), a source edited while it is gone, then node_modules back:
 /// made again folder by folder, or renamed in whole. The watcher ends on a successful build with the edit.
 #[test]
