@@ -1,0 +1,11 @@
+{
+  "name": "rbxts-rs",
+  "version": "0.0.0",
+  "description": "The roblox-ts compiler rewritten in Rust: TypeScript to Luau, many times faster",
+  "keywords": ["roblox", "roblox-ts", "typescript", "luau", "compiler"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/apemallet/rbxts-rs.git" },
+  "type": "module",
+  "bin": { "rbxtsc": "rbxtsc.mjs" },
+  "engines": { "node": ">=18" }
+}

@@ -21,11 +21,10 @@ It checks types with [tsrs](https://github.com/oxc-project/tsrs), the Rust port 
 
 ## Install
 
-There is no release yet, so for now it is built from source. This needs [Rust](https://rustup.rs), a C++ compiler, and
-CMake on macOS and Linux:
+In `package.json`, replace `roblox-ts` with the package of a [release](https://github.com/apemallet/rbxts-rs/releases):
 
-```sh
-cargo +1.100.0 install --locked --git https://github.com/apemallet/rbxts-rs rbxts_cli
+```json
+"rbxts-rs": "https://github.com/apemallet/rbxts-rs/releases/download/v0.2.0/rbxts-rs.tgz"
 ```
 
 Then [change your tsconfig](docs/upgrading.md) to what TypeScript 7 expects, and use `rbxtsc` as before:
@@ -35,8 +34,9 @@ rbxtsc build
 rbxtsc -w
 ```
 
-TypeScript transformers don't run in it. A [plugin](crates/rbxts_plugin/README.md) is written in Rust and compiled in,
-and [flamework-rs](https://github.com/rbxts-rs/flamework-rs) is one for Flamework.
+TypeScript transformers, such as Flamework's, don't run in it. A [plugin](crates/rbxts_plugin/README.md) is written in
+Rust and compiled in. Without npm, a release has the plain programs too, and it can be
+[built from source](docs/installing.md).
 
 ## Develop
 
