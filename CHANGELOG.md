@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.3.0](https://github.com/apemallet/rbxts-rs/compare/v0.2.0...v0.3.0) - 2026-12-29
+
+Level with roblox-ts's `master` of December. New errors can stop a build that passed before, where a `LuaTuple` was
+taken for one value.
+
+### Features
+
+- *(transform)* errors about unsupported syntax say what to write instead
+- *(transform)* errors where a `LuaTuple` is taken for one value
+- *(transform)* roblox-ts's December evaluation order, tuples and loops
+- errors about the Rojo project say what to change, and a build stops before it cleans a user's file
+
+### Fixes
+
+- a Rojo project among the sources is read there, not from its copy in the output folder
+- *(transform)* an import keeps the path that it was resolved through
+- *(cli)* a change of a file's metadata alone starts no build
+- a folder that is already gone when a build cleans up is no error
+
+### Performance
+
+- *(transform)* lists are copied with `table.clone`
+- *(transform)* small callbacks of lists, sets and maps are written into their loops
+- *(transform)* components read from an import are not stored in a variable
 
 ## [0.2.0](https://github.com/apemallet/rbxts-rs/releases/tag/v0.2.0) - 2026-12-29
 
