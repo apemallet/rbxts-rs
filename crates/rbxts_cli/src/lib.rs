@@ -45,6 +45,7 @@
 
 pub mod locale_time;
 mod pretty;
+mod terminal;
 pub mod watch;
 pub mod yargs;
 
@@ -314,8 +315,15 @@ impl Cli {
             return watch::run(&self.plugins, &build, options, &cwd);
         }
         let plugin_options = PluginOptions { plugins: &self.plugins, ..PluginOptions::default() };
+        let terminal = terminal::on(&build);
+        let start = std::time::Instant::now();
+        let working = terminal::Working::new(terminal, "Compiling");
         let report = compile_project_with(&options, &plugin_options);
+        drop(working);
         print_report(&report, &cwd, &build);
+        if terminal {
+            println!("{}", terminal::outcome(None, report.files.len(), watch::error_count(&report), start.elapsed()));
+        }
         u8::from(report.has_errors())
     }
 }

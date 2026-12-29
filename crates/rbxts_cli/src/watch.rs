@@ -79,7 +79,7 @@ use rbxts_transform::build::state::StateFile;
 use rbxts_transform::{BuildSession, BuildSummary, CompileOptions, CompileReport, PluginOptions};
 use tsrs_diagnostics::Category;
 
-use crate::{BuildArgs, print_report};
+use crate::{BuildArgs, print_report, terminal};
 
 #[path = "watch_inputs.rs"]
 mod inputs;
@@ -223,6 +223,11 @@ fn supervise() -> u8 {
 
 fn status_line_restart() {
     status("The watcher reached its memory limit; restarting it (RBXTS_WATCH_MEMORY_LIMIT_MB).");
+}
+
+/// The folder a project is in, as its name in the heading.
+fn project_name(tsconfig: &str) -> String {
+    parent_of(tsconfig).map_or(tsconfig, |dir| dir.rsplit(['/', '\\']).next().unwrap_or(dir)).to_owned()
 }
 
 /// What the watcher watches, and which events count.
@@ -1330,7 +1335,13 @@ fn watch(
     let mut generation = if first_generation > 0 { first_generation + 1 } else { 0 };
 
     let mut watched = Watches { good: minimal_set(&session), failed: None };
-    status("Starting compilation in watch mode...");
+    if terminal::on(build) {
+        if generation == 0 {
+            println!("{}", terminal::heading("rbxtsc", &project_name(&session.options.tsconfig)));
+        }
+    } else {
+        status("Starting compilation in watch mode...");
+    }
     let (mut stale, again, _) =
         rebuild(&mut session, &mut subscriptions, &mut watched, build, cwd, generation, &[], &mut own, None);
     // the last build's commit changed what a plugin's setup read (its own state file created): one more build at
@@ -1382,7 +1393,9 @@ fn watch(
             continue;
         }
         generation += 1;
-        status("File change detected. Starting incremental compilation...");
+        if !terminal::on(build) {
+            status("File change detected. Starting incremental compilation...");
+        }
         let (again, lost);
         (stale, again, lost) =
             rebuild(&mut session, &mut subscriptions, &mut watched, build, cwd, generation, &paths, &mut own, burst);
@@ -1494,7 +1507,11 @@ fn rebuild(
         println!("{{\"event\":\"build-start\",\"gen\":{generation},\"changes\":{}}}", json_list(paths));
     }
     let since = SystemTime::now();
+    let terminal = terminal::on(build);
+    let change = (!paths.is_empty()).then(|| terminal::Change { time: time_now(), what: terminal::changed(paths) });
+    let working = terminal::Working::new(terminal, "Compiling");
     let result = catch_unwind(AssertUnwindSafe(|| session.build(paths)));
+    drop(working);
     if result.is_err() {
         session.reset();
     }
@@ -1574,7 +1591,11 @@ fn rebuild(
                     json_string(&message)
                 );
             }
-            status("Found 1 error. Watching for file changes.");
+            if terminal {
+                println!("{}", terminal::outcome(change.as_ref(), 0, 1, rebuild_start.elapsed()));
+            } else {
+                status("Found 1 error. Watching for file changes.");
+            }
             return (stale, Vec::new(), false);
         }
     };
@@ -1598,7 +1619,14 @@ fn rebuild(
             ms(rebuild_start.elapsed())
         );
     }
-    status(&format!("Found {errors} error{}. Watching for file changes.", if errors == 1 { "" } else { "s" }));
+    if terminal {
+        println!("{}", terminal::outcome(change.as_ref(), report.files.len(), errors, rebuild_start.elapsed()));
+        if change.is_none() {
+            println!("{}\n", terminal::note("Watching for changes"));
+        }
+    } else {
+        status(&format!("Found {errors} error{}. Watching for file changes.", if errors == 1 { "" } else { "s" }));
+    }
     (stale, summary.setup_inputs_changed, !summary.lost_state_files.is_empty())
 }
 
