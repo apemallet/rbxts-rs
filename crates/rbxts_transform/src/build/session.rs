@@ -519,8 +519,8 @@ impl<'p> BuildSession<'p> {
 
     /// The last program's files on disk, each with the stamp it had when last served ([`rbxts_project::stamp`]: a
     /// watcher compares them with the disk for directories it starts watching), and the hash of the text it was
-    /// parsed from when the stamp is not settled (the text tells then).
-    pub fn loaded_stamps(&self) -> Vec<(String, rbxts_project::stamp::FileStamp, Option<u64>)> {
+    /// parsed from, for when the stamp cannot tell.
+    pub fn loaded_stamps(&self) -> Vec<(String, rbxts_project::stamp::FileStamp, u64)> {
         let Some(last) = &self.last else { return Vec::new() };
         last.project
             .program
@@ -528,8 +528,7 @@ impl<'p> BuildSession<'p> {
             .iter()
             .filter_map(|f| {
                 let file = f.get();
-                let stamp = self.cache.stamp(file.path())?;
-                let hash = (!stamp.settled).then(|| rbxts_project::text_hash(file.text()));
+                let (stamp, hash) = self.cache.loaded(file.path())?;
                 Some((file.file_name().to_owned(), stamp, hash))
             })
             .collect()
@@ -888,7 +887,7 @@ impl<'p> BuildSession<'p> {
             .source_files()
             .iter()
             .filter(|f| !f.get().file_name().starts_with("bundled:"))
-            .map(|f| (f.get().file_name().to_owned(), self.cache.stamp(f.path())))
+            .map(|f| (f.get().file_name().to_owned(), self.cache.loaded(f.path()).map(|(stamp, _)| stamp)))
             .collect();
         let case_sensitive = last.services.use_case_sensitive_file_names;
         // the three logs over one listing of the directories they ask about (they share most of them)

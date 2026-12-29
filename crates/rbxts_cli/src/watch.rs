@@ -440,8 +440,8 @@ struct Loaded {
     /// Its name as the program spells it.
     path: String,
     stamp: rbxts_project::stamp::FileStamp,
-    /// Its text's hash, when the stamp is not settled.
-    hash: Option<u64>,
+    /// Its text's hash.
+    hash: u64,
 }
 
 impl Loaded {
@@ -449,14 +449,12 @@ impl Loaded {
     /// where the stamp alone cannot tell (it is not settled, or only the file's metadata changed since).
     fn is_current(&self) -> bool {
         let Some(now) = rbxts_project::stamp::stat(&self.path).file() else { return false };
-        match self.hash {
-            None => now.same(&self.stamp),
-            Some(hash) => {
-                now.modified == self.stamp.modified
-                    && now.size == self.stamp.size
-                    && std::fs::read_to_string(&self.path).is_ok_and(|text| rbxts_project::text_hash(&text) == hash)
-            }
+        if self.stamp.settled && now.same(&self.stamp) {
+            return true;
         }
+        now.modified == self.stamp.modified
+            && now.size == self.stamp.size
+            && std::fs::read_to_string(&self.path).is_ok_and(|text| rbxts_project::text_hash(&text) == self.hash)
     }
 }
 
@@ -1938,20 +1936,22 @@ mod tests {
             hash,
         };
         let one = rbxts_project::text_hash("export const a = 1;");
-        for hash in [None, Some(one)] {
-            w.stamps.insert(key(&path), vec![load(hash)]);
-            assert!(!relevant(&path, false, &w, &Default::default()), "{hash:?}");
-        }
+        w.stamps.insert(key(&path), vec![load(one)]);
+        assert!(!relevant(&path, false, &w, &Default::default()));
+        // an old file whose metadata alone changed since
+        let old = &mut w.stamps.get_mut(&key(&path)).unwrap()[0].stamp;
+        (old.settled, old.changed) = (true, old.changed - 1);
+        assert!(!relevant(&path, false, &w, &Default::default()));
         // the same size and time with another text, a write, another spelling, and the file gone
-        w.stamps.insert(key(&path), vec![load(Some(one + 1))]);
+        w.stamps.insert(key(&path), vec![load(one + 1)]);
         assert!(relevant(&path, false, &w, &Default::default()));
-        w.stamps.insert(key(&path), vec![load(Some(one))]);
+        w.stamps.insert(key(&path), vec![load(one)]);
         std::fs::write(&path, "export const a = 22;").unwrap();
         assert!(relevant(&path, false, &w, &Default::default()));
-        w.stamps.insert(key(&path), vec![load(None)]);
+        w.stamps.insert(key(&path), vec![load(one)]);
         w.stamps.get_mut(&key(&path)).unwrap()[0].path = path_text(&dir.join("A.ts"));
         assert!(relevant(&path, false, &w, &Default::default()));
-        w.stamps.insert(key(&path), vec![load(None)]);
+        w.stamps.insert(key(&path), vec![load(one)]);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(relevant(&path, false, &w, &Default::default()));
     }
