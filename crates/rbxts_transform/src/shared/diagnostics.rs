@@ -100,24 +100,46 @@ pub mod errors {
         no_length_index_in_tuples = ["Cannot index member `length` in a tuple!", suggestion("Use .size() instead.")];
 
         // banned statements
-        no_for_in_statement = ["for-in loop statements are not supported!"];
-        no_labeled_statement = ["labels are not supported!"];
-        no_debugger_statement = ["`debugger` is not supported!"];
+        no_for_in_statement = [
+            "for-in loop statements are not supported!",
+            suggestion("Use `for (const [key, value] of pairs(object))` instead."),
+        ];
+        no_labeled_statement = [
+            "Labels are not supported!",
+            suggestion("Move the loops into a function and leave them with `return`."),
+        ];
+        no_debugger_statement = [
+            "`debugger` is not supported!",
+            suggestion("Use a breakpoint in Roblox Studio instead."),
+        ];
 
         // banned expressions
         no_null_literal = ["`null` is not supported!", suggestion("Use `undefined` instead.")];
-        no_private_identifier = ["Private identifiers are not supported!"];
+        no_private_identifier = [
+            "Private identifiers are not supported!",
+            suggestion("Use `private name` instead of `#name`."),
+        ];
         no_type_of_expression = [
             "`typeof` operator is not supported!",
             suggestion("Use `typeIs(value, type)` or `typeOf(value)` instead."),
         ];
-        no_regex = ["Regular expressions are not supported!"];
-        no_big_int = ["BigInt literals are not supported!"];
+        no_regex = [
+            "Regular expressions are not supported!",
+            suggestion("Use a Luau string pattern, such as `text.match(\"%d+\")`."),
+        ];
+        no_big_int = [
+            "BigInt literals are not supported!",
+            suggestion("Use a number. It holds whole numbers up to 2^53 exactly."),
+        ];
 
         // banned features
         no_any = ["Using values of type `any` is not supported!", suggestion("Use `unknown` instead.")];
         no_var = ["`var` keyword is not supported!", suggestion("Use `let` or `const` instead.")];
-        no_getter_setter = ["Getters and Setters are not supported!", issue(457)];
+        no_getter_setter = [
+            "Getters and Setters are not supported!",
+            suggestion("Use methods, such as `getValue()` and `setValue(value)`."),
+            issue(457),
+        ];
         no_auto_accessor_modifiers = [
             "Getters and Setters are not supported!",
             "The `accessor` keyword requires generating get/set accessors",
@@ -125,20 +147,36 @@ pub mod errors {
         ];
         no_equals_equals = ["operator `==` is not supported!", suggestion("Use `===` instead.")];
         no_exclamation_equals = ["operator `!=` is not supported!", suggestion("Use `!==` instead.")];
-        no_enum_merging = ["Enum merging is not supported!"];
-        no_namespace_merging = ["Namespace merging is not supported!"];
-        no_function_expression_name = ["Function expression names are not supported!"];
-        no_preceding_spread_element = ["Spread element must come last in a list of arguments!"];
+        no_enum_merging = ["Enum merging is not supported!", suggestion("Put all members into one declaration.")];
+        no_namespace_merging = [
+            "Namespace merging is not supported!",
+            suggestion("Put everything into one declaration."),
+        ];
+        no_function_expression_name = [
+            "Function expression names are not supported!",
+            suggestion("Leave the name out, or declare the function in a statement of its own."),
+        ];
+        no_preceding_spread_element = [
+            "Spread element must come last in a list of arguments!",
+            suggestion("Put the arguments into one array: `f(...[...first, second])`."),
+        ];
         no_lua_tuple_destructure_assignment_expression = [
-            "Cannot destructure LuaTuple<T> expression outside of an ExpressionStatement!",
+            "A LuaTuple can only be assigned to several variables in a statement of its own!",
+            suggestion("Write `[a, b] = pair();` on its own line, and use the variables after it."),
         ];
         no_export_assignment_let = ["Cannot use `export =` on a `let` variable!", suggestion("Use `const` instead.")];
-        no_global_this = ["`globalThis` is not supported!"];
-        no_arguments = ["`arguments` is not supported!"];
-        no_prototype = ["`prototype` is not supported!"];
+        no_global_this = [
+            "`globalThis` is not supported!",
+            suggestion("Use `_G`, or export the value from a module."),
+        ];
+        no_arguments = [
+            "`arguments` is not supported!",
+            suggestion("Use a rest parameter: `(...args: Array<unknown>)`."),
+        ];
+        no_prototype = ["`prototype` is not supported!", suggestion("Declare the method in the class.")];
         no_roblox_symbol_instanceof = [
-            "The `instanceof` operator can only be used on roblox-ts classes!",
-            suggestion("Use `typeIs(myThing, \"TypeToCheck\") instead"),
+            "The `instanceof` operator can only be used on classes that are written in TypeScript!",
+            suggestion("Use `typeIs(value, \"Vector3\")`, or `value.IsA(\"BasePart\")` for an Instance."),
         ];
         no_rest_spreading_of_roblox_types = ["Operator `...` is not allowed on Roblox types!"];
         no_non_number_string_relation_operator = ["Relation operators can only be used on number or string types!"];
@@ -146,7 +184,10 @@ pub mod errors {
         no_static_method_collisions = ["Instance methods cannot use the same name as static methods!"];
         no_unary_plus = ["Unary `+` is not supported!", suggestion("Use `tonumber(x)` instead.")];
         no_non_number_unary_minus = ["Unary `-` is only supported for number types!"];
-        no_await_for_of = ["`await` is not supported in for-of loops!"];
+        no_await_for_of = [
+            "`await` is not supported in for-of loops!",
+            suggestion("Await each value inside the loop."),
+        ];
         no_async_generator_functions = ["Async generator functions are not supported!"];
         no_non_string_module_specifier = ["Module specifiers must be a string literal."];
         no_iterable_iteration = ["Iterating on Iterable<T> is not supported! You must use a more specific type."];
@@ -157,6 +198,7 @@ pub mod errors {
         ];
         no_mixed_type_call = [
             "Attempted to call a function with mixed types! All definitions must either be a method or a callback.",
+            suggestion("Declare all of them as methods, `name(): void`, or all as callbacks, `name: () => void`."),
         ];
         no_unstable_this_type = [
             "The generic this type can become void, changing whether a receiver is passed.",
@@ -182,7 +224,10 @@ pub mod errors {
             "Cannot extend from a macro class!",
             suggestion("Store an instance of the macro class in a property."),
         ];
-        no_macro_union = ["Macro cannot be applied to a union type!"];
+        no_macro_union = [
+            "Macro cannot be applied to a union type!",
+            suggestion("Narrow the value to one type first."),
+        ];
         no_macro_object_spread = [
             "Macro classes cannot be used in an object spread!",
             suggestion("Did you mean to use an array spread? `[ ...exp ]`"),
@@ -196,13 +241,22 @@ pub mod errors {
 
         // import/export
         no_module_specifier_file = ["Could not find file for import. Did you forget to `npm install`?"];
-        no_invalid_scope = ["You can only use npm scopes that are listed in your typeRoots."];
+        no_invalid_scope = [
+            "You can only use npm scopes that are listed in your typeRoots.",
+            suggestion("Add the scope's folder to `typeRoots` in your tsconfig.json: \"node_modules/@scope\"."),
+        ];
         no_unscoped_module = [
             "Cannot import a module without a scope!",
             "roblox-ts does not support importing regular npm packages.",
         ];
-        no_non_module_import = ["Cannot import a non-ModuleScript!"];
-        no_isolated_import = ["Attempted to import a file inside of an isolated container from outside!"];
+        no_non_module_import = [
+            "Cannot import a script! Files that end in `.server.ts` or `.client.ts` run on their own.",
+            suggestion("Move what you want to import into a file without that ending."),
+        ];
+        no_isolated_import = [
+            "Cannot import from StarterGui, StarterPack or StarterPlayer! Roblox copies what is in them for each player.",
+            suggestion("Move the file to a shared location, such as ReplicatedStorage."),
+        ];
         no_server_import = [
             "Cannot import a server file from a shared or client location!",
             suggestion("Move the file you want to import to a shared location."),
@@ -214,8 +268,14 @@ pub mod errors {
         no_invalid_jsx_entity = ["JSX character entity is not a valid code point (above U+10FFFF)!"];
 
         // semantic
-        expected_method_got_function = ["Attempted to assign non-method where method was expected."];
-        expected_function_got_method = ["Attempted to assign method where non-method was expected."];
+        expected_method_got_function = [
+            "Attempted to assign a callback where a method was expected. A method gets `this` as its first argument.",
+            suggestion("Write it as a method, `name() {}`, or declare the type as a callback, `name: () => void`."),
+        ];
+        expected_function_got_method = [
+            "Attempted to assign a method where a callback was expected. A callback gets no `this`.",
+            suggestion("Write it as a callback, `name: () => {}`, or declare the type as a method, `name(): void`."),
+        ];
 
         no_lua_tuple_type_argument = [
             "This generic expects one value, but LuaTuple represents multiple returns.",
@@ -250,25 +310,30 @@ pub mod errors {
         relative_path: &str,
     ) -> P<Diagnostic> {
         let mut lines = vec![
-            "Cannot resolve package entry point inside the project node_modules!".to_owned(),
-            "Check the package main field and any package symlinks.".to_owned(),
-            format!("Packages are expected to be installed under {node_modules_path}"),
-            format!("Package declarations resolved to {module_filename}"),
+            "This package is outside of the project's node_modules!".to_owned(),
+            format!("Types: {module_filename}"),
+            format!("Expected in: {node_modules_path}"),
         ];
         if let Some(virtual_path) = virtual_path {
-            lines.push(format!("roblox-ts thinks it should be imported through this symlink: {virtual_path}"));
+            lines.push(format!("Link: {virtual_path}"));
         }
-        lines.push(format!("The path from node_modules to the package would be {relative_path}"));
+        lines.push(format!("Path from node_modules: {relative_path}"));
+        lines.push(suggestion("Install the package in this project, and check the `main` field of its package.json."));
         at_node(node, new_ad_hoc_message(&lines.join("\n")), Category::Error)
     }
 
     /// `noRojoData`
     pub fn no_rojo_data(node: P<Node>, path: &str, is_package: bool) -> P<Diagnostic> {
-        let mut lines =
-            vec![format!("Could not find Rojo data. There is no $path in your Rojo config that covers {path}")];
-        if is_package {
-            lines.push(suggestion("Did you forget to add a custom npm scope to your default.project.json?"));
-        }
+        let mut lines = vec![format!("Your Rojo project does not hold {path}, so it can't be found in the game!")];
+        let scope = path.split(['/', '\\']).skip_while(|part| *part != "node_modules").nth(1);
+        lines.push(suggestion(&match scope.filter(|scope| is_package && scope.starts_with('@')) {
+            Some(scope) => {
+                format!(
+                    "Add \"{scope}\": {{ \"$path\": \"node_modules/{scope}\" }} to the \"node_modules\" folder in it."
+                )
+            }
+            None => "Add a `$path` for this file, or for a folder around it.".to_owned(),
+        }));
         at_node(node, new_ad_hoc_message(&lines.join("\n")), Category::Error)
     }
 

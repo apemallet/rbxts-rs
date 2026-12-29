@@ -343,7 +343,7 @@ fn roblox_type_errors_are_reported_through_linked_installs() {
     let Some(node_modules) = node_modules_or_skip("cli::roblox_types_through_links") else { return };
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/roblox_types_through_links");
     let expected = std::fs::read_to_string(fixture.join("expected-stdout.txt")).unwrap();
-    assert!(expected.contains("The `instanceof` operator can only be used on roblox-ts classes!"));
+    assert!(expected.contains("The `instanceof` operator can only be used on classes that are written in TypeScript!"));
     assert!(expected.contains("Operator `...` is not allowed on Roblox types!"));
     let packages: Vec<String> = std::fs::read_dir(node_modules.join("@rbxts"))
         .unwrap()
