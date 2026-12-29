@@ -3,6 +3,7 @@
 // Without a ref it takes `tools/roblox-ts-commit`, the last commit whose changes are in rbxts-rs.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +33,7 @@ if (!existsSync(join(checkout, ".git"))) {
 }
 run("git", ["-C", checkout, "fetch", "-q", "--depth", "1", "https://github.com/roblox-ts/roblox-ts", ref]);
 run("git", ["-C", checkout, "checkout", "-q", "--force", "FETCH_HEAD"]);
+run("git", ["-C", checkout, "clean", "-fdq", "tests/src"]);
 run("npm ci --no-audit --no-fund", [], { cwd: tests, shell: true });
 
 // what docs/upgrading.md says to change
@@ -65,12 +67,38 @@ const list = readFileSync(join(checkout, "src", "Shared", "diagnostics.ts"), "ut
 for (const [, name, quoted] of list.matchAll(/^\t(\w+): error\(\s*("(?:[^"\\]|\\.)*")/gm)) {
 	texts.set(name, JSON.parse(quoted));
 }
-const files = readdirSync(join(tests, "src", "diagnostics")).filter(file => /\.tsx?$/.test(file));
+const errorOf = new Map();
+for (const file of readdirSync(join(tests, "src", "diagnostics")).filter(file => /\.tsx?$/.test(file))) {
+	errorOf.set(file, file.split(".")[0]);
+}
+
+// roblox-ts keeps the code with a wrong LuaTuple in a table of its Jest tests. That file runs here with stand-ins for
+// Jest and the compiler, which write each piece of code down: to be refused with an error, or to be built.
+const table = readFileSync(join(tests, "compiler", "tupleReturns.test.ts"), "utf8").replace(/^import .*$/gm, "");
+const addTableCase = (code, error) => {
+	const file = `tupleReturns.${errorOf.size}.ts`;
+	writeFileSync(join(tests, "src", "diagnostics", file), `export {};\n${code}`);
+	errorOf.set(file, error);
+};
+const anything = new Proxy(() => anything, { get: () => anything });
+const it = (_, test) => test();
+it.each = rows => (_, test) => rows.forEach(row => test(...[row].flat()));
+new Function(
+	...["createTestProject", "it", "expect", "errors", "refused"],
+	`${stripTypeScriptTypes(table)}
+	function expectDiagnostic(code, error) { refused(prelude + code, error); }`,
+)(
+	() => ({ compileSource: code => (addTableCase(code), "") }),
+	it,
+	anything,
+	new Proxy({}, { get: (_, name) => name }),
+	addTableCase,
+);
 const failures = [];
 // TypeScript 7 refuses these itself
 const refusedByTypeScript = new Map([["noPrivateIdentifier.1.ts", "error TS18064"]]);
 
-async function refuse(file, worker) {
+async function check(file, worker) {
 	const project = `tsconfig.refuse-${worker}.json`;
 	writeJson(join(tests, project), { extends: "./tsconfig.json", include: [`src/diagnostics/${file}`, "src/*.d.ts"] });
 	const child = spawn(rbxtsc, ...build(project));
@@ -79,23 +107,28 @@ async function refuse(file, worker) {
 		stream.on("data", data => (output += data));
 	}
 	const status = await new Promise(done => child.on("close", done));
-	const text = refusedByTypeScript.get(file) ?? texts.get(file.split(".")[0]);
-	if (status !== 1) {
+	const error = errorOf.get(file);
+	const text = refusedByTypeScript.get(file) ?? texts.get(error);
+	if (error === undefined) {
+		if (status !== 0) {
+			failures.push(`${file}: exit code ${status}, not 0\n${output}`);
+		}
+	} else if (status !== 1) {
 		failures.push(`${file}: exit code ${status}, not 1\n${output}`);
 	} else if (text !== undefined && !output.includes(text)) {
 		failures.push(`${file}: not the error "${text}"\n${output}`);
 	}
 }
 
-const waiting = [...files];
+const waiting = [...errorOf.keys()];
 await Promise.all(
 	Array.from({ length: Math.min(8, availableParallelism()) }, async (_, worker) => {
 		for (let file = waiting.shift(); file !== undefined; file = waiting.shift()) {
-			await refuse(file, worker);
+			await check(file, worker);
 		}
 	}),
 );
-console.log(`${files.length - failures.length} of ${files.length} files refused as in roblox-ts`);
+console.log(`${errorOf.size - failures.length} of ${errorOf.size} files refused or built as in roblox-ts`);
 for (const failure of failures) {
 	console.error(`\n${failure}`);
 }

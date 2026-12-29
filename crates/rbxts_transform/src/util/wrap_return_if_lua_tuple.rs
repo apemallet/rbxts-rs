@@ -1,21 +1,19 @@
 //! `util/wrapReturnIfLuaTuple.ts`: calls that return several values, as `LuaTuple`.
 
 use rbxts_luau::{Expr, create};
-use tsrs_ast::Node;
-use tsrs_checker::{SignatureKind, Type, TypeFlags};
+use tsrs_ast::{Kind, Node};
+use tsrs_checker::{Signature, SignatureKind, Type};
 use tsrs_core::P;
 
 use crate::classes::transform_state::TransformState;
+use crate::shared::diagnostics::errors;
 use crate::util::symbols::is_used_as_statement;
+use crate::util::traversal::skip_downwards;
 use crate::util::types::is_lua_tuple_type;
+use crate::util::validate_lua_tuple::{get_validated_signature, has_single_value_declaration, is_mixed_tuple_union};
 
-fn is_mixed_tuple_union(state: &mut TransformState<'_>, t: P<Type>) -> bool {
-    t.flags().intersects(TypeFlags::Union) && t.types().iter().any(|&part| is_lua_tuple_type(state, part))
-}
-
-/// The type the call's own signature returns.
-fn get_call_return_type(state: &mut TransformState<'_>, node: P<Node>) -> P<Type> {
-    let signature = state.checker.get_resolved_signature_exported(node);
+/// The type that the call returns, for how many values it returns.
+fn get_call_return_type(state: &mut TransformState<'_>, node: P<Node>, signature: P<Signature>) -> P<Type> {
     let return_type = state.checker.get_return_type_of_signature_exported(signature);
     let return_type = state.checker.get_non_optional_type(return_type);
 
@@ -39,28 +37,38 @@ fn get_call_return_type(state: &mut TransformState<'_>, node: P<Node>) -> P<Type
 /// `wrapReturnIfLuaTuple`: a call that returns a `LuaTuple` becomes `{ call }`. What reads it (a destructuring, a
 /// `return`, a statement) takes the call back out with [`get_tuple_call`], so no table is made there.
 pub fn wrap_return_if_lua_tuple(state: &mut TransformState<'_>, node: P<Node>, exp: Expr) -> Expr {
-    if exp.is_call() {
-        let return_type = get_call_return_type(state, node);
-        if is_lua_tuple_type(state, return_type) {
-            return create::array(vec![exp]);
-        }
-    }
-    exp
+    wrap_return(state, node, exp, false)
 }
 
 /// [`wrap_return_if_lua_tuple`] for what a macro expanded to.
 pub fn wrap_macro_return_if_lua_tuple(state: &mut TransformState<'_>, node: P<Node>, exp: Expr) -> Expr {
-    if exp.is_call() {
-        let return_type = get_call_return_type(state, node);
-        if is_lua_tuple_type(state, return_type) {
-            return create::array(vec![exp]);
+    wrap_return(state, node, exp, true)
+}
+
+fn wrap_return(state: &mut TransformState<'_>, node: P<Node>, exp: Expr, is_macro: bool) -> Expr {
+    let Some(signature) = get_validated_signature(state, node) else { return exp };
+    let return_type = get_call_return_type(state, node, signature);
+    if !is_lua_tuple_type(state, return_type) {
+        if is_mixed_tuple_union(state, return_type) {
+            if !is_macro {
+                state.add_diagnostic(errors::no_mixed_lua_tuple_return(node));
+            } else if exp.is_call() && !is_used_as_statement(node) {
+                // a missing `table.remove` result must still supply a single nil
+                return create::paren(exp);
+            }
         }
-        // a missing `table.remove` result must still supply a single nil
-        if is_mixed_tuple_union(state, return_type) && !is_used_as_statement(node) {
-            return create::paren(exp);
-        }
+        return exp;
     }
-    exp
+
+    let callee = match node.kind() {
+        Kind::TaggedTemplateExpression => node.as_tagged_template_expression().tag,
+        _ => node.expression().expect("a call has a callee"),
+    };
+    if !exp.is_call() || has_single_value_declaration(state, signature, skip_downwards(callee), None) {
+        state.add_diagnostic(errors::no_lua_tuple_type_argument(node));
+        return exp;
+    }
+    create::array(vec![exp])
 }
 
 /// The value is `{ call }`.
