@@ -20,13 +20,15 @@ use tsrs_diagnostics::Message;
 use tsrs_tsoptions::ParsedCommandLine;
 use tsrs_vfs::FS;
 
-use crate::read_log::{ReadLog, Seen};
+use crate::read_log::{ReadLog, Seen, text_hash};
 use crate::stamp::{self, FileStamp, PathStat};
 
 struct Entry {
     file: P<SourceFile>,
     options: SourceFileParseOptions,
     stamp: FileStamp,
+    /// [`text_hash`] of the text it was parsed from.
+    hash: u64,
 }
 
 /// The parsed files of a process's builds, by path. Shared by every program the process makes for one project.
@@ -48,10 +50,10 @@ impl SourceFileCache {
         self.parses.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The stamp a file had when the cache last served or parsed it: what the last program that loaded it read (a
-    /// watcher compares it with the disk).
-    pub fn stamp(&self, path: &Path) -> Option<FileStamp> {
-        self.files.lock().expect("source file cache").get(path).map(|e| e.stamp)
+    /// The stamp a file had when the cache last served or parsed it, and the [`text_hash`] of its text: what the last
+    /// program that loaded it read (a watcher compares them with the disk).
+    pub fn loaded(&self, path: &Path) -> Option<(FileStamp, u64)> {
+        self.files.lock().expect("source file cache").get(path).map(|e| (e.stamp, e.hash))
     }
 }
 
@@ -121,16 +123,17 @@ impl CompilerHost for CachingHost {
         let path = opts.path.clone();
         let parsed = self.inner.get_source_file(opts.clone());
         self.cache.parses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let parsed = parsed.map(|file| (file, text_hash(file.text())));
         let mut files = self.cache.files.lock().expect("source file cache");
         match (parsed, stamp) {
-            (Some(file), Some(stamp)) => {
-                files.insert(path, Entry { file, options: opts, stamp });
+            (Some((file, hash)), Some(stamp)) => {
+                files.insert(path, Entry { file, options: opts, stamp, hash });
             }
             _ => {
                 files.remove(&path);
             }
         }
-        parsed
+        parsed.map(|(file, _)| file)
     }
 
     fn get_content_mapped_source_files(
