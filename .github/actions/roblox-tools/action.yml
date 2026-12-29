@@ -1,0 +1,17 @@
+name: Roblox tools
+description: Puts the Rojo and Lune that roblox-ts tests with on the PATH (Linux)
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        cd "$RUNNER_TEMP"
+        gh release download v7.4.4 -R rojo-rbx/rojo -p 'rojo-*-linux-x86_64.zip'
+        gh release download v0.8.8 -R lune-org/lune -p 'lune-*-linux-x86_64.zip'
+        mkdir roblox-tools
+        for zip in rojo-*.zip lune-*.zip; do unzip -q "$zip" -d roblox-tools; done
+        chmod +x roblox-tools/*
+        echo "$RUNNER_TEMP/roblox-tools" >> "$GITHUB_PATH"
