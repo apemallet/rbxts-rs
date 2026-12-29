@@ -2,7 +2,7 @@
 // be refused. `node tools/roblox-ts-tests.mjs [ref]`; needs git, npm, rojo and lune on the PATH, and `just build`.
 // Without a ref it takes `tools/roblox-ts-commit`, the last commit whose changes are in rbxts-rs.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -27,13 +27,14 @@ const readJson = file => JSON.parse(readFileSync(file, "utf8").replace(/^\s*\/\/
 const writeJson = (file, value) => writeFileSync(file, JSON.stringify(value, undefined, "\t"));
 
 const ref = process.argv[2] ?? readFileSync(join(root, "tools", "roblox-ts-commit"), "utf8").trim();
+// always a new folder, and its repository by name: in one with a broken `.git`, such as a cache leaves behind, git would
+// take the repository around it, which is ours, and check roblox-ts out over it
+rmSync(checkout, { recursive: true, force: true, maxRetries: 5 });
 mkdirSync(checkout, { recursive: true });
-if (!existsSync(join(checkout, ".git"))) {
-	run("git", ["init", "-q", checkout]);
-}
-run("git", ["-C", checkout, "fetch", "-q", "--depth", "1", "https://github.com/roblox-ts/roblox-ts", ref]);
-run("git", ["-C", checkout, "checkout", "-q", "--force", "FETCH_HEAD"]);
-run("git", ["-C", checkout, "clean", "-fdq", "tests/src"]);
+const git = (...args) => run("git", [`--git-dir=${join(checkout, ".git")}`, `--work-tree=${checkout}`, ...args], { cwd: checkout });
+git("init", "-q");
+git("fetch", "-q", "--depth", "1", "https://github.com/roblox-ts/roblox-ts", ref);
+git("checkout", "-q", "--force", "FETCH_HEAD");
 run("npm ci --no-audit --no-fund", [], { cwd: tests, shell: true });
 
 // what docs/upgrading.md says to change
