@@ -6,11 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
 ## [0.2.0](https://github.com/apemallet/rbxts-rs/releases/tag/v0.2.0) - 2026-12-29
 
 ### Features
 
 - *(cli)* show what a build did, in a terminal ([#14](https://github.com/apemallet/rbxts-rs/pull/14))
+- a package for npm, pnpm and Bun in every release ([#8](https://github.com/apemallet/rbxts-rs/pull/8))
+- a Nix flake ([#13](https://github.com/apemallet/rbxts-rs/pull/13))
 - take packages from the root of a workspace ([#5](https://github.com/apemallet/rbxts-rs/pull/5))
 - a compiler per project, and types through linked packages
 - compile roblox-ts projects with a compiler written in Rust
@@ -26,8 +29,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - use the official tsrs instead of a fork of it ([#2](https://github.com/apemallet/rbxts-rs/pull/2))
 - update tsrs to 7.1.0
-- update tsrs to 7.1.0-beta.tsrs9
-- update tsrs to 7.1.0-beta.tsrs6
-- update tsrs to 7.1.0-beta.tsrs4
-- update tsrs to 7.1.0-beta.tsrs3 and Rust to 1.100
-- update tsrs to 0.23.0
+- update Rust to 1.100
