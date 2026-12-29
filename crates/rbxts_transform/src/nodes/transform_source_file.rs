@@ -9,8 +9,8 @@ use tsrs_core::P;
 use crate::classes::prereqs::as_any_identifier;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_identifier::transform_identifier_defined;
-use crate::nodes::transform_property_name::property_name_key;
 use crate::nodes::statements::transform_export_declaration::count_import_exp_uses;
+use crate::nodes::transform_property_name::property_name_key;
 use crate::nodes::transform_statement_list::transform_statement_list;
 use crate::shared::constants::COMPILER_VERSION;
 use crate::util::symbols::{get_original_symbol_of_node, is_symbol_mutable, is_symbol_of_value};
@@ -237,8 +237,7 @@ pub fn transform_source_file(state: &mut TransformState<'_>, node: P<SourceFile>
 pub(crate) fn has_exports_table(state: &mut TransformState<'_>) -> bool {
     let source_file = state.source_file;
     let file_statements = source_file.get().statements.nodes();
-    if file_statements.iter().any(|s| s.kind() == Kind::ExportAssignment && s.as_export_assignment().is_export_equals)
-    {
+    if file_statements.iter().any(|s| s.kind() == Kind::ExportAssignment && s.as_export_assignment().is_export_equals) {
         return false;
     }
     // `transform_export_from`: a re-export with a value to take

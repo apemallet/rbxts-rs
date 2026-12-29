@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rustc_hash::FxHashMap;
 
-use rbxts_plugin::{CheckerInfo, FileIndex};
 use rbxts_plugin::erased::ErasedShared;
+use rbxts_plugin::{CheckerInfo, FileIndex};
 use rbxts_project::{CheckerOwners, Project, ProjectServices};
 use tsrs_ast::{Diagnostic, SourceFile};
 use tsrs_checker::Checker;

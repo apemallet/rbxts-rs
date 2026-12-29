@@ -57,8 +57,11 @@ pub struct DiskDiagnostic {
 
 impl DiskDiagnostic {
     fn to_json(&self) -> Value {
-        let related: Vec<Value> =
-            self.related.iter().map(|(file, pos, end, category, text)| json!([file, pos, end, category, text])).collect();
+        let related: Vec<Value> = self
+            .related
+            .iter()
+            .map(|(file, pos, end, category, text)| json!([file, pos, end, category, text]))
+            .collect();
         json!([self.file, self.pos, self.end, self.category, self.text, self.source, self.plugin, related, self.code])
     }
 
@@ -472,7 +475,10 @@ mod tests {
                         text: "a warning\nwith a hint".into(),
                         source: Some("@probe/inputs".into()),
                         plugin: true,
-                        related: vec![(Some("E:/p/src/b.ts".into()), 0, 4, 3, "declared here".into()), (None, 0, 0, 3, "x".into())],
+                        related: vec![
+                            (Some("E:/p/src/b.ts".into()), 0, 4, 3, "declared here".into()),
+                            (None, 0, 0, 3, "x".into()),
+                        ],
                         code: Some(1117),
                     },
                     DiskDiagnostic {
@@ -491,7 +497,11 @@ mod tests {
             },
         );
         records.insert("e:/p/src/b.ts".to_owned(), FileRecord { no_replay: true, ..FileRecord::default() });
-        let b = FileFacts { file_name: "E:/p/src/b.ts".into(), version: Version::of("b"), ..files["e:/p/src/a.ts"].clone() };
+        let b = FileFacts {
+            file_name: "E:/p/src/b.ts".into(),
+            version: Version::of("b"),
+            ..files["e:/p/src/a.ts"].clone()
+        };
         files.insert("e:/p/src/b.ts".to_owned(), b);
         let state = DiskState {
             compiler: "c".into(),

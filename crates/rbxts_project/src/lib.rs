@@ -282,7 +282,11 @@ fn mark_ts5_context_sensitive_functions(file: P<SourceFile>) {
 /// automatic type directives without `types`, no `baseUrl`, the output layout under the tsconfig's directory without
 /// `rootDir`; see `docs/tsrs.md`). On the compiler's worker pool, as tsrs's CLI does: the include glob's parallel
 /// listing runs on it.
-fn parse_config(tsconfig: &str, checkers: usize, host: &'static ConfigHost) -> Result<ParsedCommandLine, Vec<P<Diagnostic>>> {
+fn parse_config(
+    tsconfig: &str,
+    checkers: usize,
+    host: &'static ConfigHost,
+) -> Result<ParsedCommandLine, Vec<P<Diagnostic>>> {
     // Only the checker count: `single_threaded` would also make reading, parsing and binding serial.
     let overrides = CompilerOptions { checkers: Some(checkers as i64), ..CompilerOptions::default() };
     let (parsed, errors) = tsrs_compiler::worker_pool()
@@ -351,7 +355,9 @@ fn new_host(
 ) -> Arc<dyn tsrs_compiler::CompilerHost> {
     let host = new_cached_fs_compiler_host(cwd, Arc::clone(fs), &bundled::default_lib_path(), None, None, None);
     match cache {
-        Some(cache) => Arc::new(source_cache::CachingHost { inner: host, cache: Arc::clone(cache), reads: reads.cloned() }),
+        Some(cache) => {
+            Arc::new(source_cache::CachingHost { inner: host, cache: Arc::clone(cache), reads: reads.cloned() })
+        }
         None => host,
     }
 }
@@ -462,20 +468,15 @@ impl Project {
         let start = Instant::now();
         // with nothing changed, the program is made again over one of its own files, unchanged
         let unchanged = self.program.source_files().iter().find(|f| !f.get().file_name().starts_with("bundled:"));
-        let names: Vec<String> = if changed.is_empty() {
-            vec![unchanged?.get().file_name().to_owned()]
-        } else {
-            changed.to_vec()
-        };
+        let names: Vec<String> =
+            if changed.is_empty() { vec![unchanged?.get().file_name().to_owned()] } else { changed.to_vec() };
         let mut program = self.program;
         for file_name in &names {
             let path = tspath::to_path(file_name, &self.cwd, case_sensitive);
-            let reused = program
-                .get_source_file_by_path(&path)
-                .and_then(|_| {
-                    let (reused, _, ok) = program.reuse_program(&path, Arc::clone(&host), None, None);
-                    reused.filter(|_| ok)
-                });
+            let reused = program.get_source_file_by_path(&path).and_then(|_| {
+                let (reused, _, ok) = program.reuse_program(&path, Arc::clone(&host), None, None);
+                reused.filter(|_| ok)
+            });
             if !std::ptr::eq(program, self.program) {
                 // SAFETY: a program made by an earlier turn of this loop, which nothing refers to: no checker of it was
                 // made, and the one reused from it (if any) shares only the lineage's data, which stays.
@@ -487,7 +488,8 @@ impl Project {
         // judges their functions' context sensitivity
         program.bind_source_files();
         for file_name in &names {
-            if let Some(file) = program.get_source_file_by_path(&tspath::to_path(file_name, &self.cwd, case_sensitive)) {
+            if let Some(file) = program.get_source_file_by_path(&tspath::to_path(file_name, &self.cwd, case_sensitive))
+            {
                 mark_ts5_context_sensitive_functions(file);
             }
         }
@@ -720,7 +722,11 @@ impl Project {
         (!loaded).then(|| MISSING_TYPES_HINT.to_owned())
     }
 
-    fn setup_with_data_recorded(&self, reads: Option<&ReadLog>, data: ProjectData) -> Result<ProjectSetup, ProjectError> {
+    fn setup_with_data_recorded(
+        &self,
+        reads: Option<&ReadLog>,
+        data: ProjectData,
+    ) -> Result<ProjectSetup, ProjectError> {
         let tsconfig_path = data.tsconfig_path.clone();
         let raw_options = self.options();
         // getParsedCommandLine: a composite project without rootDir gets the tsconfig's directory, before validation

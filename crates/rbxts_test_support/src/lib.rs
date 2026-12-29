@@ -2,8 +2,8 @@
 //!
 //! - [`node_modules`] finds the `node_modules` the tests link into their temporary projects: the one
 //!   `RBXTS_RS_FIXTURE_NODE_MODULES` names (a path without the packages is an error: a set variable means the tests
-//!   should run), else the roblox-ts tests project's, found as `roblox-ts/tests/node_modules` or
-//!   `roblox-ts-test/roblox-ts/tests/node_modules` beside the checkout or in a directory above it.
+//!   should run), else this repository's `tools/test-packages/node_modules`, which `just setup`
+//!   installs.
 //! - [`node_modules_or_skip`] skips a test without one, saying so on the terminal (outside the captured output), unless
 //!   `RBXTS_RS_FIXTURE_REQUIRE=1` or `CI` is set: then the test fails.
 //! - [`TempDir`] is a temporary directory removed on drop, panics included, with its links removed as links first
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// The variable naming the `node_modules` to link.
 pub const NODE_MODULES_VAR: &str = "RBXTS_RS_FIXTURE_NODE_MODULES";
 /// The packages that `node_modules` must have.
-pub const PACKAGES: [&str; 4] = ["compiler-types", "types", "testez", "services"];
+pub const PACKAGES: [&str; 5] = ["compiler-types", "types", "testez", "services", "roact"];
 
 /// Whether `node_modules` has every package of [`PACKAGES`].
 pub fn has_packages(node_modules: &Path) -> bool {
@@ -31,22 +31,13 @@ pub fn node_modules() -> Result<PathBuf, String> {
         assert!(has_packages(&path), "{NODE_MODULES_VAR}={} has no @rbxts/{{{}}}", path.display(), PACKAGES.join(", "));
         return Ok(path);
     }
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    manifest
-        .ancestors()
-        .flat_map(|dir| {
-            [dir.join("roblox-ts/tests/node_modules"), dir.join("roblox-ts-test/roblox-ts/tests/node_modules")]
-        })
-        .find(|candidate| has_packages(candidate))
-        .ok_or_else(|| {
-            format!(
-                "no node_modules with @rbxts/{{{}}}: set {NODE_MODULES_VAR}, or have the roblox-ts tests project \
-                 (roblox-ts/tests or roblox-ts-test/roblox-ts/tests) with its packages installed beside {} or a \
-                 directory above it",
-                PACKAGES.join(", "),
-                manifest.parent().and_then(Path::parent).unwrap_or(manifest).display()
-            )
-        })
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("crates/ is in the repository");
+    let path = root.join("tools/test-packages/node_modules");
+    if has_packages(&path) {
+        return Ok(path);
+    }
+    let packages = PACKAGES.join(", ");
+    Err(format!("no @rbxts/{{{packages}}} in tools/test-packages: run `just setup`, or set {NODE_MODULES_VAR}"))
 }
 
 /// Tests must run (a missing `node_modules` fails them): `RBXTS_RS_FIXTURE_REQUIRE=1`, or `CI` set.
@@ -70,6 +61,15 @@ pub fn node_modules_or_skip(test: &str) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// The system's temporary directory by its real path. macOS reaches it through a link and GitHub's Windows machines by a
+/// short name, and a project under such a path has two names for each file.
+pub fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir();
+    let real = std::fs::canonicalize(&dir).unwrap_or(dir);
+    let text = real.to_string_lossy();
+    text.strip_prefix(r"\\?\").map(PathBuf::from).unwrap_or(real)
 }
 
 /// Links `link` to the directory `target`: a junction on Windows (it needs no privileges, unlike a directory
@@ -146,7 +146,7 @@ pub struct TempDir {
 impl TempDir {
     /// A new, empty directory (one a killed run with the same process id left is removed first).
     pub fn new(label: &str) -> TempDir {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-{label}-{}", std::process::id()));
+        let root = temp_dir().join(format!("rbxts-rs-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         TempDir { root, links: Vec::new() }

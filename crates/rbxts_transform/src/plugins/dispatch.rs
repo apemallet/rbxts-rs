@@ -1803,9 +1803,9 @@ fn place_imports_and_header(state: &mut TransformState<'_>, statements: &mut Vec
 /// TypeScript names the imports' unique identifiers (`t`, `t_1`, …) as it prints them, so in that order; they were
 /// named when asked for, so names of one export are handed back out in print order, the file renamed to match.
 fn plugin_import_statements(state: &mut TransformState<'_>, statements: &mut [Stmt]) -> Vec<Stmt> {
+    use super::luau_walk::{Visit, walk_statements};
     use crate::classes::prereqs::{as_any_identifier, temp_id_expr};
     use crate::util::clean_module_name::clean_module_name;
-    use super::luau_walk::{Visit, walk_statements};
 
     let imports = &mut state.plugin_file.imports;
     let mut sorted: Vec<usize> = (0..imports.len()).collect();
@@ -1873,7 +1873,10 @@ fn plugin_import_statements(state: &mut TransformState<'_>, statements: &mut [St
                 },
                 AnyIdentifier::Temporary(_) => import.local.clone(),
             };
-            out.push(create::local(local, Some(create::computed_index(module.clone(), create::string(&import.export)))));
+            out.push(create::local(
+                local,
+                Some(create::computed_index(module.clone(), create::string(&import.export))),
+            ));
         }
     }
     out
@@ -2061,7 +2064,8 @@ pub(crate) fn import_named(
     {
         return Err("import_named_at: `at` is not a node of the file being transformed".to_owned());
     }
-    let position_of = |node: P<Node>| if node.kind() == Kind::SourceFile { 0 } else { crate::util::traversal::get_start(node) };
+    let position_of =
+        |node: P<Node>| if node.kind() == Kind::SourceFile { 0 } else { crate::util::traversal::get_start(node) };
     let key = (specifier.to_owned(), export.to_owned());
     // the specifier checked on the first request (`Some(None)` in the cache: checked, no import of the plugin's own)
     let mut target = None;

@@ -106,8 +106,8 @@ use rbxts_luau::{AssignmentOperator, BinaryOperator, create};
 use rbxts_plugin::ts::{Diagnostic, Kind, Node, P, Symbol};
 use rbxts_plugin::{
     Abort, AccessSite, Arg, AssignOp, AssignSite, CallKind, CallSite, Callee, CheckerInfo, Claim, ClassFilter,
-    ClassSite, Cx, Fatal, FieldOrder, FileIndex, FinishCx, Interest, KeyAnswer, LuauExpr, LuauStmt, ObjectEdits, PResult, Plugin,
-    PluginDiagnostic, PluginInfo, PluginInstance, SetupCx, SymbolRole, Tag, text_literal,
+    ClassSite, Cx, Fatal, FieldOrder, FileIndex, FinishCx, Interest, KeyAnswer, LuauExpr, LuauStmt, ObjectEdits,
+    PResult, Plugin, PluginDiagnostic, PluginInfo, PluginInstance, SetupCx, SymbolRole, Tag, text_literal,
 };
 
 /// How a probe misbehaves.
@@ -611,10 +611,9 @@ impl ProbeInstance {
                 let (value, extra) = (arg(1).expect("three arguments"), arg(2).expect("three arguments"));
                 let properties = literal.properties();
                 let written = properties.len() as u32;
-                let moved = properties
-                    .iter()
-                    .position(|p| plain_member_name(*p) == Some("moved"))
-                    .expect("a written `moved`") as u32;
+                let moved =
+                    properties.iter().position(|p| plain_member_name(*p) == Some("moved")).expect("a written `moved`")
+                        as u32;
                 let mut order: Vec<u32> = (0..written).filter(|&i| i != moved).collect();
                 order.extend([written, moved]);
                 let edits = ObjectEdits {
@@ -802,7 +801,9 @@ impl ProbeInstance {
                 cx.report(PluginDiagnostic::warning(call.node, "probe: with a hint").with_hint("the hint"));
                 cx.warning(call.node, "probe: with a hint\nthe hint");
                 // the source renders as the code: another source is another diagnostic
-                cx.report(PluginDiagnostic::warning(call.node, "probe: reported twice, kept once").with_source("other"));
+                cx.report(
+                    PluginDiagnostic::warning(call.node, "probe: reported twice, kept once").with_source("other"),
+                );
                 self.claimed(create::nil())
             }
             "before" => {

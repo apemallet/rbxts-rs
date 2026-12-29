@@ -33,14 +33,8 @@ use rbxts_transform::build::parity::{self, ParityOptions};
 use rbxts_transform::{CompileOptions, PluginOptions, compile_project_with};
 
 /// (checkers, `TSRS_CHECKER_ASSIGNMENT`); the first is the reference.
-const CONFIGS: &[(usize, Option<&str>)] = &[
-    (1, None),
-    (4, None),
-    (12, None),
-    (2, Some("random:51")),
-    (4, Some("random:52")),
-    (12, Some("random:53")),
-];
+const CONFIGS: &[(usize, Option<&str>)] =
+    &[(1, None), (4, None), (12, None), (2, Some("random:51")), (4, Some("random:52")), (12, Some("random:53"))];
 
 /// The entries a copy of the fixture holds.
 const COPY: &[&str] = &["src", "tsconfig.json", "default.project.json", "package.json"];
@@ -73,7 +67,10 @@ fn outputs(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
 }
 
 /// A clean build of a fresh copy under `config`: its outputs (relative to `out/`), and its errors.
-fn build(node_modules: &Path, (checkers, assignment): (usize, Option<&str>)) -> (BTreeMap<String, String>, Vec<String>) {
+fn build(
+    node_modules: &Path,
+    (checkers, assignment): (usize, Option<&str>),
+) -> (BTreeMap<String, String>, Vec<String>) {
     let mut copy = rbxts_test_support::TempDir::new("props");
     for name in COPY {
         let from = fixture().join(name);
@@ -160,7 +157,8 @@ fn property_order_does_not_depend_on_checkers_or_rebuilds() {
     for checkers in [1, 4, 12] {
         for incremental in [false, true] {
             let label = format!("{checkers}{}", if incremental { "-inc" } else { "" });
-            let scratch = std::env::temp_dir().join(format!("rbxts-rs-props-watch-{label}-{}", std::process::id()));
+            let scratch =
+                rbxts_test_support::temp_dir().join(format!("rbxts-rs-props-watch-{label}-{}", std::process::id()));
             let results = big_stack(|| {
                 parity::run(
                     &ParityOptions {

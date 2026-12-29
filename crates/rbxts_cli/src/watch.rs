@@ -377,9 +377,7 @@ enum OwnWrite {
 /// still gone.
 fn is_own(path: &str, path_key: &str, own: &Own) -> bool {
     match own.get(path_key) {
-        Some(OwnWrite::Output(stamp)) => {
-            stamp.check(path, rbxts_transform::build::outputs::Found::at(path)).is_some()
-        }
+        Some(OwnWrite::Output(stamp)) => stamp.check(path, rbxts_transform::build::outputs::Found::at(path)).is_some(),
         Some(OwnWrite::Text(version)) => {
             std::fs::read(path).is_ok_and(|bytes| Version::of(&String::from_utf8_lossy(&bytes)) == *version)
         }
@@ -419,7 +417,9 @@ fn holds_only_own(dir: &Path, own: &Own) -> bool {
                 *files += 1;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let path = path_text(&entry.path());
-                name.ends_with(".tsbuildinfo") || name.ends_with(".rbxts-rs.buildinfo") || is_own(&path, &key(&path), own)
+                name.ends_with(".tsbuildinfo")
+                    || name.ends_with(".rbxts-rs.buildinfo")
+                    || is_own(&path, &key(&path), own)
             }
             Err(_) => false,
         })
@@ -1348,11 +1348,12 @@ fn watch(
             let since = SystemTime::now();
             watched.current().forget_listings();
             // a folder the last build made for its outputs (`out`, `cache`) is its own write
-            let (relevant, dropped): (Vec<BurstPath>, Vec<BurstPath>) = events.into_iter().partition(|(p, folder_modify)| {
-                p == RESCAN
-                    || (relevant(p, *folder_modify, watched.current(), &own)
-                        && !(!*folder_modify && Path::new(p).is_dir() && holds_only_own(Path::new(p), &own)))
-            });
+            let (relevant, dropped): (Vec<BurstPath>, Vec<BurstPath>) =
+                events.into_iter().partition(|(p, folder_modify)| {
+                    p == RESCAN
+                        || (relevant(p, *folder_modify, watched.current(), &own)
+                            && !(!*folder_modify && Path::new(p).is_dir() && holds_only_own(Path::new(p), &own)))
+                });
             let mut paths: Vec<String> = relevant.into_iter().map(|(p, _)| p).collect();
             // what only a plugin's recorded input may care about: with a rebuild anyway, or when an answer changed
             let candidates = inputs::candidates(dropped, &watched.current().inputs, &own);

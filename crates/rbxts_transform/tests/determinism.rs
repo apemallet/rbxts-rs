@@ -83,7 +83,7 @@ fn build(
 ) -> (BTreeMap<String, Vec<u8>>, Vec<String>) {
     // one copy path for every config: the incremental state of a composite project (`project_references`) holds
     // absolute paths, which must be the same for its bytes to be compared
-    let root = std::env::temp_dir().join(format!("rbxts-rs-determinism-{label}-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-determinism-{label}-{}", std::process::id()));
     remove_copy(&root);
     std::fs::create_dir_all(&root).unwrap();
     for entry in std::fs::read_dir(fixture).unwrap() {
@@ -98,14 +98,7 @@ fn build(
             std::fs::copy(entry.path(), root.join(&name)).unwrap();
         }
     }
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(root.join("node_modules"))
-        .arg(node_modules.to_string_lossy().replace('/', "\\"))
-        .stdout(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "could not link node_modules");
+    rbxts_test_support::link_dir(&root.join("node_modules"), node_modules);
     // SAFETY: this binary's only test runs here, between builds; no other thread reads the environment now
     unsafe {
         match assignment {
@@ -149,7 +142,7 @@ fn build(
 fn remove_copy(root: &Path) {
     let link = root.join("node_modules");
     if link.exists() {
-        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&link).status();
+        rbxts_test_support::unlink_dir(&link);
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -182,7 +175,7 @@ fn differences(
 /// enum and a namespace merged in one file (roblox-ts requires `moduleDetection: force`, so merged declarations never
 /// span files). Its configs are `exprs`'s.
 fn once_fixture(configs: &Path) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("rbxts-rs-determinism-once-src-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-determinism-once-src-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["src/shared/x", "src/shared/y"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();

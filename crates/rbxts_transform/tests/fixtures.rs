@@ -10,9 +10,8 @@
 //!   diagnostics in declaration files under `src` are not reported, so a fixture can't test them.
 //!
 //! The shared `node_modules` (with `@rbxts/compiler-types`, `@rbxts/types`, `@rbxts/testez` and `@rbxts/services`) is
-//! `RBXTS_RS_FIXTURE_NODE_MODULES` when set (a path that lacks the packages fails the test), else the roblox-ts
-//! tests project's, found as `roblox-ts/tests/node_modules` or `roblox-ts-test/roblox-ts/tests/node_modules` under
-//! the crate's directory or any directory above it. Without one the test is skipped and says so on the terminal
+//! `RBXTS_RS_FIXTURE_NODE_MODULES` when set (a path that lacks the packages fails the test), else
+//! `tools/test-packages/node_modules`, which `just setup` installs. Without one the test is skipped and says so on the terminal
 //! (outside the captured output), and passes, unless `RBXTS_RS_FIXTURE_REQUIRE=1` or `CI` is set: then it fails.
 //!
 //! A fixture's copy links the shared `node_modules` in as its `node_modules`, or, with a `links.json`, makes the
@@ -125,8 +124,8 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use rbxts_project::{ProjectOptionLayer, STACK_SIZE, flatten_diagnostic_message};
 use rbxts_plugin::erased::DynPlugin;
+use rbxts_project::{ProjectOptionLayer, STACK_SIZE, flatten_diagnostic_message};
 use rbxts_transform::{CompileOptions, CompileReport, PluginOptions, compile_project_with};
 use tsrs_diagnostics::Category;
 
@@ -158,7 +157,7 @@ struct TempProject {
 impl TempProject {
     /// A copy of `fixture` without its `expected*/` folders and `links.json` (and any `node_modules` or `out`).
     fn copy_of(fixture: &Path, label: &str) -> TempProject {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-fixture-{label}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-fixture-{label}-{}", std::process::id()));
         // a copy left by a killed run of the same process id
         let _ = std::fs::remove_dir_all(&root);
         let project = TempProject { root, links: Vec::new() };
@@ -406,7 +405,9 @@ fn check_in(area: &'static str, trees: Option<&'static [&'static str]>) {
                 let pairs = pairs
                     .iter()
                     .map(|pair| match pair.as_array().map(Vec::as_slice) {
-                        Some([link, target]) => (link.as_str().unwrap().to_owned(), target.as_str().unwrap().to_owned()),
+                        Some([link, target]) => {
+                            (link.as_str().unwrap().to_owned(), target.as_str().unwrap().to_owned())
+                        }
                         _ => panic!("{area}/links.json: {name}: a link is [link, target]"),
                     })
                     .collect();
@@ -709,7 +710,8 @@ fn write_transformed_without_transformers() {
         failures.push(format!("written {written:?}, expected {expected:?}"));
     }
     for file in &expected {
-        if std::fs::read(project.root.join("out").join(file)).ok() != std::fs::read(fixture.join("expected").join(file)).ok()
+        if std::fs::read(project.root.join("out").join(file)).ok()
+            != std::fs::read(fixture.join("expected").join(file)).ok()
         {
             failures.push(format!("{file}: differs from expected"));
         }

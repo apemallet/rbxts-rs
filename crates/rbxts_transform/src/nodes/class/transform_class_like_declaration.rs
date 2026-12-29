@@ -16,7 +16,6 @@ use tsrs_core::P;
 
 use crate::classes::prereqs::{Prereqs, as_any_identifier, temp_id};
 use crate::classes::transform_state::TransformState;
-use crate::plugins::live::LiveFrame;
 use crate::nodes::class::transform_class_constructor::{
     transform_class_constructor, transform_implicit_class_constructor,
 };
@@ -26,6 +25,7 @@ use crate::nodes::expressions::transform_expression::{kind_name, transform_expre
 use crate::nodes::expressions::transform_identifier::transform_identifier_defined;
 use crate::nodes::statements::transform_block::transform_block;
 use crate::nodes::transform_method_declaration::transform_method_declaration;
+use crate::plugins::live::LiveFrame;
 use crate::shared::diagnostics::errors;
 use crate::util::find_constructor::find_constructor;
 use crate::util::pointer::Pointer;

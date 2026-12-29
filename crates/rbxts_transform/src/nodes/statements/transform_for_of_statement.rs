@@ -9,7 +9,6 @@ use tsrs_core::P;
 use crate::classes::macro_manager::symbol_names;
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
-use crate::plugins::live::LiveFrame;
 use crate::nodes::binding::transform_array_assignment_pattern::transform_array_assignment_pattern;
 use crate::nodes::binding::transform_binding_name::transform_binding_name;
 use crate::nodes::binding::transform_object_assignment_pattern::transform_object_assignment_pattern;
@@ -17,6 +16,7 @@ use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::nodes::transform_initializer::transform_initializer;
 use crate::nodes::transform_statement_list::transform_body;
 use crate::nodes::transform_writable::transform_writable_expression;
+use crate::plugins::live::LiveFrame;
 use crate::shared::diagnostics::errors;
 use crate::util::array_binding_pattern_contains_hoists::array_like_expression_contains_spread;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
@@ -233,32 +233,20 @@ fn build_array_loop(
     exp: Expr,
 ) -> Vec<Stmt> {
     let mut initializers = Vec::new();
-    let ids = vec![
-        AnyIdentifier::Temporary(temp_id("")),
-        transform_for_initializer(state, initializer, &mut initializers),
-    ];
+    let ids =
+        vec![AnyIdentifier::Temporary(temp_id("")), transform_for_initializer(state, initializer, &mut initializers)];
     make_for_loop(ids, exp, initializers, statements)
 }
 
 /// `buildSetLoop`: `for x in set do`; also `buildIterableFunctionLoop`: `for x in iter do`.
-fn build_set_loop(
-    state: &mut TransformState<'_>,
-    statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
+fn build_set_loop(state: &mut TransformState<'_>, statements: Vec<Stmt>, initializer: P<Node>, exp: Expr) -> Vec<Stmt> {
     let mut initializers = Vec::new();
     let ids = vec![transform_for_initializer(state, initializer, &mut initializers)];
     make_for_loop(ids, exp, initializers, statements)
 }
 
 /// `buildMapLoop`: `for k, v in map do`, with `[k, v]` patterns bound in line.
-fn build_map_loop(
-    state: &mut TransformState<'_>,
-    statements: Vec<Stmt>,
-    initializer: P<Node>,
-    exp: Expr,
-) -> Vec<Stmt> {
+fn build_map_loop(state: &mut TransformState<'_>, statements: Vec<Stmt>, initializer: P<Node>, exp: Expr) -> Vec<Stmt> {
     let mut ids = Vec::new();
     let mut initializers = Vec::new();
 
@@ -461,9 +449,7 @@ impl LoopBuilder {
         match self {
             LoopBuilder::Array => build_array_loop(state, statements, initializer, exp),
             // `buildIterableFunctionLoop` is the same loop as `buildSetLoop`
-            LoopBuilder::Set | LoopBuilder::IterableFunction => {
-                build_set_loop(state, statements, initializer, exp)
-            }
+            LoopBuilder::Set | LoopBuilder::IterableFunction => build_set_loop(state, statements, initializer, exp),
             LoopBuilder::Map => build_map_loop(state, statements, initializer, exp),
             LoopBuilder::String => build_string_loop(state, statements, initializer, exp),
             LoopBuilder::IterableFunctionLuaTuple(t) => {
@@ -710,8 +696,7 @@ fn fixed_tuple_length(state: &mut TransformState<'_>, t: P<Type>, initializer: P
         return None;
     }
     let tuple_type = tuple_arg_type.target()?.as_tuple_type();
-    (!tuple_type.combined_flags().intersects(ElementFlags::Variable))
-        .then(|| tuple_type.element_infos().len() as u32)
+    (!tuple_type.combined_flags().intersects(ElementFlags::Variable)).then(|| tuple_type.element_infos().len() as u32)
 }
 
 /// The locals `transform_binding_name` pushes for a binding name: none for an identifier (the loop variable itself),
@@ -735,7 +720,9 @@ fn array_pattern_locals(state: &mut TransformState<'_>, pattern: P<Node>) -> u32
         String,
         /// An iterator whose step declares one local (`_value`, `_result`).
         Step,
-        Collection { map: bool },
+        Collection {
+            map: bool,
+        },
         Unsupported,
     }
     let t = state.get_type(pattern);
@@ -793,17 +780,19 @@ fn array_pattern_locals(state: &mut TransformState<'_>, pattern: P<Node>) -> u32
 /// pattern's temporary, and a rest's (`create_object_rest`).
 fn object_pattern_locals(state: &mut TransformState<'_>, pattern: P<Node>) -> u32 {
     let key_local = |name: P<Node>| {
-        u32::from(name.kind() == Kind::ComputedPropertyName && {
-            let key = skip_downwards(name.as_computed_property_name().expression);
-            !matches!(
-                key.kind(),
-                Kind::StringLiteral
-                    | Kind::NumericLiteral
-                    | Kind::NoSubstitutionTemplateLiteral
-                    | Kind::TrueKeyword
-                    | Kind::FalseKeyword
-            )
-        })
+        u32::from(
+            name.kind() == Kind::ComputedPropertyName && {
+                let key = skip_downwards(name.as_computed_property_name().expression);
+                !matches!(
+                    key.kind(),
+                    Kind::StringLiteral
+                        | Kind::NumericLiteral
+                        | Kind::NoSubstitutionTemplateLiteral
+                        | Kind::TrueKeyword
+                        | Kind::FalseKeyword
+                )
+            },
+        )
     };
     let (mut locals, mut keys) = (0, 0);
     for &element in pattern.elements() {

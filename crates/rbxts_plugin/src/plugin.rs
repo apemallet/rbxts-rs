@@ -7,9 +7,9 @@ use tsrs_ast::{Diagnostic, Node, Symbol};
 use tsrs_core::P;
 
 use crate::{
-    AccessSite, AssignSite, CallSite, ChangeSet, CheckerInfo, Claim, ClassSite, Cx, Fatal,
-    FileIndex, FinishCx, Interest, KeyAnswer, LuauExpr, LuauStmt, PResult, PluginDiagnostic, PluginInfo,
-    RebuildPlan, SetupCx, SymbolRole, Tag,
+    AccessSite, AssignSite, CallSite, ChangeSet, CheckerInfo, Claim, ClassSite, Cx, Fatal, FileIndex, FinishCx,
+    Interest, KeyAnswer, LuauExpr, LuauStmt, PResult, PluginDiagnostic, PluginInfo, RebuildPlan, SetupCx, SymbolRole,
+    Tag,
 };
 
 /// The factory: one per build tool, shared by every thread. It holds options set in the user's `main`, never
@@ -239,23 +239,14 @@ pub trait Plugin: Send + Sync + 'static {
     /// after the check and before any transform. Read files and env only through `cx` (they become build inputs,
     /// watched and hashed). `state` is the working copy of the persistent state (see [`SetupCx::state_origin`]);
     /// setup may fill it (Flamework creates salt and seed here, in a fixed order).
-    fn setup(
-        &self,
-        cx: &mut SetupCx<'_>,
-        state: &mut Self::State,
-    ) -> Result<Arc<Self::Shared>, Fatal>;
+    fn setup(&self, cx: &mut SetupCx<'_>, state: &mut Self::State) -> Result<Arc<Self::Shared>, Fatal>;
 
     /// Called at the start of a watch rebuild, and only when a kept `Shared` exists: the last build committed,
     /// and no build input this plugin read changed (the compiler re-runs `setup` on its own when one did). Never
     /// called for [`crate::BuildKind::Clean`] or [`crate::BuildKind::Incremental`], which always run `setup`.
     /// The plugin may still ask for a new `Shared` ([`RebuildPlan::RerunSetup`], which re-transforms every file).
     /// Default: keep it.
-    fn rebuild_start(
-        &self,
-        shared: &Self::Shared,
-        state: &Self::State,
-        changes: &ChangeSet,
-    ) -> RebuildPlan {
+    fn rebuild_start(&self, shared: &Self::Shared, state: &Self::State, changes: &ChangeSet) -> RebuildPlan {
         let _ = (shared, state, changes);
         RebuildPlan::KeepShared
     }
@@ -387,12 +378,7 @@ pub trait PluginInstance: 'static {
     /// its value dropped. A site whose `key` is `None` ([`AccessSite::key`]) can only be declined or failed (`Err`, after
     /// reporting why, as Flamework's "must be accessed directly"): a `Take` there is an internal error naming the
     /// plugin, and the access is lowered as written.
-    fn property_key(
-        &self,
-        cx: &mut Cx<'_>,
-        access: &AccessSite,
-        tag: Tag,
-    ) -> PResult<Claim<String>> {
+    fn property_key(&self, cx: &mut Cx<'_>, access: &AccessSite, tag: Tag) -> PResult<Claim<String>> {
         let _ = (cx, access, tag);
         Ok(Claim::Decline)
     }
@@ -403,12 +389,7 @@ pub trait PluginInstance: 'static {
     /// `obj.m(…)` into `obj["k"](…)` gets; the contract is `property_key`'s.
     ///
     /// **Default:** `property_key`'s answer as a property access ([`KeyAnswer::new`]).
-    fn property_key_answer(
-        &self,
-        cx: &mut Cx<'_>,
-        access: &AccessSite,
-        tag: Tag,
-    ) -> PResult<Claim<KeyAnswer>> {
+    fn property_key_answer(&self, cx: &mut Cx<'_>, access: &AccessSite, tag: Tag) -> PResult<Claim<KeyAnswer>> {
         Ok(match self.property_key(cx, access, tag)? {
             Claim::Take(key) => Claim::Take(KeyAnswer::new(key)),
             Claim::Decline => Claim::Decline,
@@ -457,11 +438,7 @@ pub trait PluginInstance: 'static {
     /// clearer one. The program, file, checker and source facts, `report` (and `Cx::error` / `warning`),
     /// `is_usable_local_name` and `locals` are available here; the lowering and file-level primitives are refused
     /// (the phase table on [`crate::CxBackend`]).
-    fn explain_checker_diagnostic(
-        &self,
-        cx: &mut Cx<'_>,
-        diagnostic: P<Diagnostic>,
-    ) -> Option<PluginDiagnostic> {
+    fn explain_checker_diagnostic(&self, cx: &mut Cx<'_>, diagnostic: P<Diagnostic>) -> Option<PluginDiagnostic> {
         let _ = (cx, diagnostic);
         None
     }

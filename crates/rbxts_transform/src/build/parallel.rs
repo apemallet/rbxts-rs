@@ -63,15 +63,17 @@ impl Listings {
 /// entry of a listed directory (spelled as the walk spells it), the path of a subdirectory the walk will enter, if it
 /// will. A directory listing costs a file system round trip (and a virus scanner's look on Windows): a walk of a few
 /// hundred directories spends most of its time waiting on them one at a time.
-pub(crate) fn prefetch(roots: &[String], enter: impl Fn(&str, &std::fs::DirEntry) -> Option<String> + Sync) -> Listings {
+pub(crate) fn prefetch(
+    roots: &[String],
+    enter: impl Fn(&str, &std::fs::DirEntry) -> Option<String> + Sync,
+) -> Listings {
     let listings = Listings::default();
     let mut level: Vec<String> = roots.to_vec();
     while !level.is_empty() {
         let listed = map(&level, |dir| {
             let entries: Option<Vec<std::fs::DirEntry>> =
                 std::fs::read_dir(dir).ok().map(|entries| entries.flatten().collect());
-            let children: Vec<String> =
-                entries.iter().flatten().filter_map(|entry| enter(dir, entry)).collect();
+            let children: Vec<String> = entries.iter().flatten().filter_map(|entry| enter(dir, entry)).collect();
             (entries, children)
         });
         let mut next = Vec::new();

@@ -5,26 +5,26 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::shared::diagnostics::new_ad_hoc_message;
 use rbxts_luau::{AnyIdentifier, Effects, Expr, Stmt, create};
 use rbxts_plugin::erased::DynInstance;
 use rbxts_plugin::{
     Aborted, AccessPosition, Arg, BinOp, CallKind, CallSite, Callee, Cx, CxBackend, FileInfo, GlobMatcher, JsDocTag,
     LiveLocals, LocalCounts, LuauIdent, ObjectEdits, PResult, PluginDiagnostic, Utf16Pos, text_literal,
 };
-use rustc_hash::FxHashMap;
 use rbxts_project::{PackageInfo, ProjectServices, ResolvedModuleInfo};
+use rustc_hash::FxHashMap;
 use tsrs_ast::{Diagnostic, DiagnosticExt, Kind, Node, SourceFile, Symbol, new_diagnostic};
 use tsrs_checker::Checker;
 use tsrs_compiler::Program;
 use tsrs_core::{CompilerOptions, P};
-use crate::shared::diagnostics::new_ad_hoc_message;
 use tsrs_diagnostics::Category;
 
 use super::HookKind;
 use super::dispatch;
 use super::facts;
-use super::hoist_check;
 use super::file_state::{EffectMark, HookFrame, SpillableHoist, SpillableLocal, declared_locals};
+use super::hoist_check;
 use super::host::PluginHost;
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
@@ -330,12 +330,20 @@ pub(crate) fn to_diagnostic(diagnostic: &PluginDiagnostic, plugin_source: Option
     if let Some(source) = diagnostic.source.or(plugin_source)
         && let Some(address) = message_address(d)
     {
-        SOURCES.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(FxHashMap::default).insert(address, source);
+        SOURCES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(FxHashMap::default)
+            .insert(address, source);
     }
     if let Some(code) = diagnostic.code
         && let Some(address) = message_address(d)
     {
-        CODES.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(FxHashMap::default).insert(address, code);
+        CODES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(FxHashMap::default)
+            .insert(address, code);
     }
     if !diagnostic.related.is_empty() {
         let related: Vec<P<Diagnostic>> =
@@ -754,9 +762,8 @@ impl CxBackend for HookBackend<'_, '_> {
             return Err(self.misuse("compile_call_with ran after its call was lowered (it would be lowered twice)"));
         }
         if frame.self_compiled {
-            return Err(self.misuse(
-                "compile_call_with after the call was lowered with compile_expr (it would be lowered twice)",
-            ));
+            return Err(self
+                .misuse("compile_call_with after the call was lowered with compile_expr (it would be lowered twice)"));
         }
         let mut deferred =
             Some(DeferredBuild { build, plugin: self.plugin, hook: self.hook, phase: self.phase, anchor: self.anchor });
@@ -1729,7 +1736,14 @@ fn lower_chain_outer_call(
                 .to_owned());
         }
         Callee::Function(function) if !own_optional => {
-            return lower_call(state, prereqs, context_without_outer(context), Callee::Function(function), args, deferred);
+            return lower_call(
+                state,
+                prereqs,
+                context_without_outer(context),
+                Callee::Function(function),
+                args,
+                deferred,
+            );
         }
         Callee::Method { object, name } if !own_optional => {
             let callee = Callee::Method { object, name };

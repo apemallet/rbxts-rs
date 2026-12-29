@@ -201,7 +201,8 @@ pub fn get_project_outputs(inputs: &OutputInputs<'_>) -> Result<ProjectOutputs, 
         let key = path_key(services, path);
         name == "node_modules" || name == ".git" || excluded.iter().any(|root| is_descendant_key(&key, root))
     };
-    let roots: Vec<String> = stack.iter().filter(|(d, is_dir)| *is_dir && !skipped(d)).map(|(d, _)| d.clone()).collect();
+    let roots: Vec<String> =
+        stack.iter().filter(|(d, is_dir)| *is_dir && !skipped(d)).map(|(d, _)| d.clone()).collect();
     let listings = super::parallel::prefetch(&roots, |dir, entry| {
         let file_type = entry.file_type().ok()?;
         let is_dir = if file_type.is_symlink() {
@@ -388,9 +389,13 @@ pub fn write_outputs(
         .filter_map(|(i, (&(path, _, _), temp))| temp.as_ref().map(|temp| (i, path, temp)))
         .collect();
     if failed.is_empty() {
-        let backups = super::parallel::map(&jobs, |&(_, path, _)| {
-            if is_new(path) { Ok(None) } else { keep_old_bytes(Path::new(path)) }
-        });
+        let backups =
+            super::parallel::map(
+                &jobs,
+                |&(_, path, _)| {
+                    if is_new(path) { Ok(None) } else { keep_old_bytes(Path::new(path)) }
+                },
+            );
         for (&(i, path, _), backup) in jobs.iter().zip(backups) {
             match backup {
                 Ok(backup) => rollback.backups.push((path.to_owned(), backup)),
@@ -688,7 +693,9 @@ impl Listing {
         let unknown: Vec<(&str, &Stamp)> = keys
             .iter()
             .filter_map(|key| Some((key.as_str(), committed.get(key)?)))
-            .filter(|(key, stamp)| stamp.modified == 0 || self.found.get(*key).is_none_or(|f| f.modified != stamp.modified))
+            .filter(|(key, stamp)| {
+                stamp.modified == 0 || self.found.get(*key).is_none_or(|f| f.modified != stamp.modified)
+            })
             .collect();
         super::parallel::map(&unknown, |&(key, stamp)| self.checked(key, stamp));
     }

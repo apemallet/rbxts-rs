@@ -29,8 +29,8 @@ use rbxts_plugin::{
     PluginInstance, RebuildPlan, SetupCx, StateOrigin,
 };
 use rbxts_project::{ProjectOptionLayer, STACK_SIZE};
-use rbxts_transform::build::parity::{self, ParityOptions, StepResult};
 use rbxts_test_plugins::scan;
+use rbxts_transform::build::parity::{self, ParityOptions, StepResult};
 use rbxts_transform::{BuildSession, BuildSummary, CompileOptions, PluginOptions};
 
 fn node_modules() -> Option<PathBuf> {
@@ -84,7 +84,13 @@ fn run_fixture_ignoring(
 }
 
 /// [`run_fixture`] with the script `<script>.script.json` over the fixture `fixture`.
-fn run_script(fixture: &str, script: &str, label: &str, plugins: &[&str], incremental: bool) -> Option<Vec<StepResult>> {
+fn run_script(
+    fixture: &str,
+    script: &str,
+    label: &str,
+    plugins: &[&str],
+    incremental: bool,
+) -> Option<Vec<StepResult>> {
     run_script_copying(fixture, script, label, plugins, incremental, COPY, plugins.is_empty())
 }
 
@@ -104,7 +110,7 @@ fn run_script_copying(
     let script =
         parity::parse_script(&std::fs::read_to_string(fixtures().join(format!("{script}.script.json"))).unwrap())
             .unwrap();
-    let scratch = std::env::temp_dir().join(format!("rbxts-rs-watch-{label}-{}", std::process::id()));
+    let scratch = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-{label}-{}", std::process::id()));
     let plugins: Vec<Box<dyn DynPlugin>> =
         plugins.iter().map(|name| rbxts_test_plugins::by_name(name).expect("a test plugin")).collect();
     let results = big_stack(|| {
@@ -201,11 +207,15 @@ fn project_references_rebuild_as_clean_builds() {
     // a project that is not dirty is not built (roblox-ts's `ProjectBuild`); one that failed is built again
     assert_eq!(step(&results, "an edit in the root alone: both referenced projects are skipped").skipped, 2);
     assert_eq!(step(&results, "an edit in shared alone: common is skipped").skipped, 1);
-    assert_eq!(step(&results, "a root edit while common still fails: common is built again and reports its error").skipped, 0);
+    assert_eq!(
+        step(&results, "a root edit while common still fails: common is built again and reports its error").skipped,
+        0
+    );
     run_fixture_copying("references", "references-inc", &[], true, REFERENCES_COPY);
 }
 
-const MIDSOLUTION_COPY: &[&str] = &["src", "tsconfig.json", "base.json", "default.project.json", "package.json", "projects"];
+const MIDSOLUTION_COPY: &[&str] =
+    &["src", "tsconfig.json", "base.json", "default.project.json", "package.json", "projects"];
 
 /// Project references through a solution config in the middle of the graph (`midsolution.script.json`): a failure
 /// below it blocks everything above it, a project that is not dirty is skipped, and every step equals a clean build.
@@ -506,7 +516,7 @@ fn a_kept_shared_survives_failures_and_input_changes_rerun_setup() {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-shared-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-shared-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -700,7 +710,7 @@ fn keeper_copy(label: &str, incremental: bool) -> Option<(Copy, PathBuf)> {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return None;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-{label}-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-{label}-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -1133,8 +1143,8 @@ fn the_clean_keeps_what_roblox_ts_keeps_and_removes_links_as_links() {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-keep-{}", std::process::id()));
-    let sentinel = std::env::temp_dir().join(format!("rbxts-rs-watch-keep-sentinel-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-keep-{}", std::process::id()));
+    let sentinel = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-keep-sentinel-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -1241,7 +1251,7 @@ fn an_artifact_may_not_overwrite_an_asset_output() {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-artifact-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-artifact-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -1278,7 +1288,7 @@ fn an_artifact_may_not_overwrite_an_output_already_on_disk() {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-artifact-disk-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-artifact-disk-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -1346,10 +1356,12 @@ fn an_artifact_may_not_overwrite_an_output_reached_through_a_link() {
             session.build(&[]).0.fatal
         })
     };
-    let refused = |fatal: &[String]| fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build"));
+    let refused =
+        |fatal: &[String]| fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build"));
     // a fresh copy of `basic`, built
     let fresh = |name: &str| {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-watch-artifact-link-{name}-{}", std::process::id()));
+        let root =
+            rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-artifact-link-{name}-{}", std::process::id()));
         parity::remove_tree(&root);
         parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
         parity::junction(&root.join("node_modules"), &node_modules).unwrap();
@@ -1386,7 +1398,8 @@ fn an_artifact_may_not_overwrite_an_output_reached_through_a_link() {
     // the project opened through a junction, the artifact at the output's real path
     let root = fresh("via");
     let copy = Copy(root.clone());
-    let via = std::env::temp_dir().join(format!("rbxts-rs-watch-artifact-link-through-{}", std::process::id()));
+    let via =
+        rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-artifact-link-through-{}", std::process::id()));
     let _ = std::fs::remove_dir(&via);
     parity::junction(&via, &root).unwrap();
     assert_eq!(build(&via, &[]), Vec::<String>::new(), "the outputs are written through the link");
@@ -1406,7 +1419,7 @@ fn a_watch_rebuild_load_checks_what_a_plugin_emitted_into() {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
     };
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-luau-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-luau-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
@@ -1477,7 +1490,7 @@ fn a_late_string_that_makes_a_cached_file_refused_fails_the_watch_rebuild() {
     };
     // `a.ts` compares the stamp plugin's build id (a late string) with a constant, and a
     // branch of 201 locals hangs on it; Luau folds the comparison at optimisation level 1 and drops a dead branch
-    let root = std::env::temp_dir().join(format!("rbxts-rs-watch-late-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-watch-late-{}", std::process::id()));
     parity::remove_tree(&root);
     let copy = Copy(root.clone());
     let basic = fixtures().join("basic");

@@ -60,7 +60,13 @@ fn format_with(format: &Format, hour: u32, minute: u32, second: u32) -> String {
             Part::Minute => digits(&mut out, minute, format.minute_width),
             Part::Second => digits(&mut out, second, format.second_width),
             Part::Period => out.push_str(match format.periods {
-                [am, pm] => if hour < 12 { am } else { pm },
+                [am, pm] => {
+                    if hour < 12 {
+                        am
+                    } else {
+                        pm
+                    }
+                }
                 periods => periods.get(hour as usize).copied().unwrap_or_default(),
             }),
         }

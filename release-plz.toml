@@ -1,0 +1,30 @@
+# Released as git tags and GitHub releases with programs; crates.io takes no crates with git dependencies.
+[workspace]
+publish = false
+git_only = true            # versions come from the tags
+semver_check = false       # the command line is the interface
+changelog_path = "./CHANGELOG.md"
+changelog_update = false   # only rbxts_cli writes the one changelog
+git_tag_enable = false
+git_release_enable = false
+pr_labels = ["release"]
+pr_draft = true            # marking it ready runs the checks
+
+# all crates share one version, and this one stands for them
+[[package]]
+name = "rbxts_cli"
+changelog_update = true
+changelog_include = ["rbxts_transform", "rbxts_project", "rbxts_luau", "rbxts_luau_check", "rbxts_plugin"]
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = true
+git_release_name = "v{{ version }}"
+
+[changelog]
+commit_parsers = [
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Fixes" },
+  { message = "^perf", group = "Performance" },
+  { message = "^build", group = "Build" },
+  { message = ".*", skip = true },
+]

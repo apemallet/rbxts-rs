@@ -52,11 +52,9 @@ pub fn get_source_file_from_module_specifier(
         let resolver = state.module_resolver;
         // `ts.resolveModuleName` is called without a resolution mode; with no mode tsrs picks the same conditions
         // (e.g. "import" under bundler) as TypeScript
-        if let Some(resolved) = resolver.resolve(
-            module_specifier.text(),
-            source_file.get().file_name(),
-            tsrs_core::RESOLUTION_MODE_NONE,
-        ) {
+        if let Some(resolved) =
+            resolver.resolve(module_specifier.text(), source_file.get().file_name(), tsrs_core::RESOLUTION_MODE_NONE)
+        {
             return program.get_source_file(&resolved.file_name);
         }
     }

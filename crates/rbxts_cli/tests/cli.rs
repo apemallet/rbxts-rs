@@ -261,11 +261,8 @@ fn a_tsconfig_without_types_gets_the_line_to_add() {
     let expected = std::fs::read_to_string(fixture.join("expected-stdout.txt")).unwrap();
     assert!(expected.contains("Add \"types\": [\"types\", \"compiler-types\"]"), "the warning names the line");
     let tsconfig = std::fs::read_to_string(root.path().join("tsconfig.json")).unwrap();
-    let fixed = tsconfig.replacen(
-        "\"typeRoots\": [",
-        "\"types\": [\"types\", \"compiler-types\"],\n\t\t\"typeRoots\": [",
-        1,
-    );
+    let fixed =
+        tsconfig.replacen("\"typeRoots\": [", "\"types\": [\"types\", \"compiler-types\"],\n\t\t\"typeRoots\": [", 1);
     assert_ne!(fixed, tsconfig);
     std::fs::write(root.path().join("tsconfig.json"), fixed).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rbxtsc"))
@@ -297,8 +294,12 @@ fn the_tsconfig_pretty_option_decides_the_error_summary() {
     let pretty = std::fs::read_to_string(fixture.join("expected-stdout.txt")).unwrap();
     let plain = std::fs::read_to_string(fixture.join("expected-plain.txt")).unwrap();
     // tsc's error summary, from the line break before "Found"
-    let summary = &pretty[pretty.find("
-Found ").unwrap()..];
+    let summary = &pretty[pretty
+        .find(
+            "
+Found ",
+        )
+        .unwrap()..];
     let pretty_alone = pretty.strip_suffix(summary).unwrap().to_owned();
     let plain_summary = format!("{plain}{summary}");
     let tsconfig = std::fs::read_to_string(root.path().join("tsconfig.json")).unwrap();

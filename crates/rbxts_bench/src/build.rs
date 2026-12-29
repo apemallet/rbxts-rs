@@ -208,7 +208,10 @@ fn parity(
                     output = Some(ours.clone());
                     let first = first_difference(ours, reference);
                     match listed {
-                        Some(entry) => (Class::Differing, format!("{first} (listed for {}, another output)", entry.fixes.join(", "))),
+                        Some(entry) => (
+                            Class::Differing,
+                            format!("{first} (listed for {}, another output)", entry.fixes.join(", ")),
+                        ),
                         None => (Class::Differing, first),
                     }
                 }
@@ -387,12 +390,19 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
             *counts.entry(r.class).or_default() += 1;
         }
         let mut text = String::new();
-        let summary: Vec<String> =
-            [Class::Identical, Class::KnownFix, Class::Ts7Accepted, Class::Stale, Class::Differing, Class::Failed, Class::Missing]
-                .iter()
-                .filter(|c| divergences.is_some() || !matches!(c, Class::KnownFix | Class::Ts7Accepted | Class::Stale))
-                .map(|c| format!("{} {}", c.label(), counts.get(c).copied().unwrap_or(0)))
-                .collect();
+        let summary: Vec<String> = [
+            Class::Identical,
+            Class::KnownFix,
+            Class::Ts7Accepted,
+            Class::Stale,
+            Class::Differing,
+            Class::Failed,
+            Class::Missing,
+        ]
+        .iter()
+        .filter(|c| divergences.is_some() || !matches!(c, Class::KnownFix | Class::Ts7Accepted | Class::Stale))
+        .map(|c| format!("{} {}", c.label(), counts.get(c).copied().unwrap_or(0)))
+        .collect();
         let _ = writeln!(text, "parity vs {reference_dir}: {}", summary.join(", "));
         if let Some(d) = &divergences {
             let mut by_fix: BTreeMap<&str, usize> = BTreeMap::new();
@@ -403,7 +413,8 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
             }
             for (fix, files) in by_fix {
                 let kind = if d.is_ts7(fix) { "ts7 accepted" } else { "known fix" };
-                let _ = writeln!(text, "  {kind} {fix}: {files} files ({})", d.describe(fix).unwrap_or("not described"));
+                let _ =
+                    writeln!(text, "  {kind} {fix}: {files} files ({})", d.describe(fix).unwrap_or("not described"));
             }
         }
         let mut full = text.clone();
@@ -413,7 +424,8 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
         }
         let mut shown = 0;
         for r in &results {
-            if matches!(r.class, Class::Differing | Class::Stale | Class::Failed | Class::Missing) && shown < args.show {
+            if matches!(r.class, Class::Differing | Class::Stale | Class::Failed | Class::Missing) && shown < args.show
+            {
                 let _ = writeln!(text, "{:<11} {}  {}", r.class.label(), r.relative, r.detail);
                 shown += 1;
             }
@@ -425,10 +437,8 @@ pub fn run(args: impl Iterator<Item = String>) -> i32 {
             eprintln!("rbxts-bench build: could not write {report_path}: {e}");
         }
         if let (Some(d), Some(fix)) = (&mut divergences, &args.record_divergences) {
-            let differing: Vec<(String, String)> = results
-                .iter()
-                .filter_map(|r| r.output.as_ref().map(|o| (r.relative.clone(), o.clone())))
-                .collect();
+            let differing: Vec<(String, String)> =
+                results.iter().filter_map(|r| r.output.as_ref().map(|o| (r.relative.clone(), o.clone()))).collect();
             let identical: Vec<String> =
                 results.iter().filter(|r| r.class == Class::Stale).map(|r| r.relative.clone()).collect();
             match d.record(fix, &differing, &identical) {

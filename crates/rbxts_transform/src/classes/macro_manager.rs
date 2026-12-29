@@ -259,7 +259,8 @@ impl MacroManager {
         }
 
         for &symbol_name in symbol_names::ALL {
-            let Some(symbol) = found(get_global_symbol_by_name_or_throw(checker, symbol_name, SymbolFlags::All))? else {
+            let Some(symbol) = found(get_global_symbol_by_name_or_throw(checker, symbol_name, SymbolFlags::All))?
+            else {
                 continue;
             };
             manager.symbols.insert(symbol_name, symbol);

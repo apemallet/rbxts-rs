@@ -32,9 +32,8 @@ fn the_binary_prints_its_build_info() {
 
     // built in a checkout of this repository: its HEAD (the script runs again when HEAD moves)
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let in_repo = git(&["rev-parse", "--show-toplevel"]).is_some_and(|top| {
-        std::fs::canonicalize(top).ok() == std::fs::canonicalize(&root).ok()
-    });
+    let in_repo = git(&["rev-parse", "--show-toplevel"])
+        .is_some_and(|top| std::fs::canonicalize(top).ok() == std::fs::canonicalize(&root).ok());
     if in_repo {
         assert_eq!(Some(value("rbxts-rs-commit").to_owned()), git(&["rev-parse", "HEAD"]), "{text}");
     } else {
@@ -66,10 +65,14 @@ fn registered_plugins_are_listed_in_order() {
     let text = rbxts_cli::Cli::new().erased_plugin(stamp).erased_plugin(probe).build_info();
     let pairs = pairs(&text);
     assert_eq!(pairs.iter().map(|(k, _)| *k).take(KEYS.len()).collect::<Vec<_>>(), KEYS);
-    let plugins: Vec<&str> = pairs.iter().skip(KEYS.len()).map(|(k, v)| {
-        assert_eq!(*k, "plugin");
-        *v
-    }).collect();
+    let plugins: Vec<&str> = pairs
+        .iter()
+        .skip(KEYS.len())
+        .map(|(k, v)| {
+            assert_eq!(*k, "plugin");
+            *v
+        })
+        .collect();
     assert_eq!(plugins, expected);
     assert_eq!(expected[0], "stamp 0.1.0");
 }

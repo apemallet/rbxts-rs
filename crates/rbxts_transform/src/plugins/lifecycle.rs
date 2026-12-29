@@ -722,9 +722,9 @@ impl Finish<'_> {
             .map(|root| real_key(self.services, root))
             .collect()
         });
-        let under_root = roots.iter().any(|root| {
-            key.len() > root.len() && key.starts_with(root.as_str()) && key.as_bytes()[root.len()] == b'/'
-        });
+        let under_root = roots
+            .iter()
+            .any(|root| key.len() > root.len() && key.starts_with(root.as_str()) && key.as_bytes()[root.len()] == b'/');
         if !under_root {
             self.errors.push(format!(
                 "plugin `{}`: {what} {absolute} is outside the project directory, the outDir and the include path",
@@ -907,11 +907,7 @@ pub fn stage_new(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 
 /// A file's modification time in nanoseconds since the Unix epoch, 0 when unknown.
 pub fn modified_nanos(metadata: &std::fs::Metadata) -> u128 {
-    metadata
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos())
+    metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())
 }
 
 /// `modified` (nanoseconds since the Unix epoch) when it is far enough in the past to tell a later edit apart, else 0:
@@ -1255,8 +1251,12 @@ mod tests {
         let stamp = |modified| Stamp { size: bytes.len() as u64, hash: content_hash(bytes), modified };
         assert_eq!(write_if_changed_timed(&path, bytes).unwrap(), (true, 0), "a new write keeps no time");
         // the edit lands right after the commit: the stamp has the commit's bytes, not the edit's
-        std::fs::write(&path, b"return 2
-").unwrap();
+        std::fs::write(
+            &path,
+            b"return 2
+",
+        )
+        .unwrap();
         assert_eq!(stamp(0).check(&path_text, Found::at(&path_text)), None);
         // the bytes as committed, written an hour ago: an unchanged commit keeps that time
         assert_eq!(write_if_changed_timed(&path, bytes).unwrap(), (true, 0));

@@ -1,3 +1,5 @@
 /target
 # every other build folder: target-*, per-worktree target dirs
 /target*/
+
+node_modules

@@ -107,11 +107,13 @@ pub(crate) fn solve_temp_ids(root: Root) -> TempNames {
             .collect();
         let mut next = 0;
         let mut fallback = |t: &TemporaryIdentifier| {
-            names.names.entry(t.id).or_insert_with(|| loop {
-                next += 1;
-                let name = format!("_{}", next - 1);
-                if !taken.contains_key(name.as_str()) {
-                    break name;
+            names.names.entry(t.id).or_insert_with(|| {
+                loop {
+                    next += 1;
+                    let name = format!("_{}", next - 1);
+                    if !taken.contains_key(name.as_str()) {
+                        break name;
+                    }
                 }
             });
         };

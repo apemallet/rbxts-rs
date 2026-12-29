@@ -61,11 +61,11 @@ use tsrs_diagnostics::Category;
 use super::checker_groups::{self, GroupPlugins};
 use super::graph::{self, FileFacts, Version};
 use super::outputs::{self, OutputInputs};
-use super::references::GraphContext;
 use super::plugin_inputs::{
     DirRules, DiskInput, EnvSnapshot, FileInputs, FinishRead, InputWatch, RecordedGlob, plain, remove_emptied_dirs,
     remove_queued_dirs,
 };
+use super::references::GraphContext;
 use super::state::{self, DiskState, FileRecord, StateFile};
 use super::transform_order::transform_order;
 use crate::classes::diagnostic_service::drop_reported_earlier;
@@ -313,7 +313,11 @@ impl Replay {
     }
 
     pub(super) fn report(&self) -> CompileReport {
-        CompileReport { diagnostics: self.diagnostics.clone(), warnings: self.warnings.clone(), ..CompileReport::default() }
+        CompileReport {
+            diagnostics: self.diagnostics.clone(),
+            warnings: self.warnings.clone(),
+            ..CompileReport::default()
+        }
     }
 }
 
@@ -550,8 +554,7 @@ impl<'p> BuildSession<'p> {
     /// matcher's `affected_by`, or on the way to its root); with `None`, every input.
     pub fn recorded_inputs_changed(&self, paths: Option<&[String]>) -> bool {
         let paths: Option<Vec<String>> = paths.map(|paths| paths.iter().map(|p| plain(p)).collect());
-        let concerned =
-            |test: &dyn Fn(&str) -> bool| paths.as_ref().is_none_or(|paths| paths.iter().any(|p| test(p)));
+        let concerned = |test: &dyn Fn(&str) -> bool| paths.as_ref().is_none_or(|paths| paths.iter().any(|p| test(p)));
         self.recorded_globs().any(|glob| concerned(&|p| glob.concerned_by(p)) && glob.changed())
             || self.finish_reads.iter().any(|read| concerned(&|p| read.concerned_by(p)) && read.changed())
     }
@@ -573,10 +576,11 @@ impl<'p> BuildSession<'p> {
     fn recorded_globs(&self) -> impl Iterator<Item = &RecordedGlob> {
         let committed = self.committed.as_ref();
         let files = committed.into_iter().flat_map(|c| c.files.values()).flat_map(|f| &f.inputs.globs);
-        let setup = committed.into_iter().flat_map(|c| &c.plugins).flat_map(|p| &p.inputs).filter_map(|input| match input {
-            BuildInput::Glob { glob, .. } => Some(glob),
-            _ => None,
-        });
+        let setup =
+            committed.into_iter().flat_map(|c| &c.plugins).flat_map(|p| &p.inputs).filter_map(|input| match input {
+                BuildInput::Glob { glob, .. } => Some(glob),
+                _ => None,
+            });
         files.chain(setup).filter(|glob| glob.matcher.is_some())
     }
 
@@ -943,8 +947,15 @@ impl<'p> BuildSession<'p> {
         report.timings.config = checked;
         report.timings.program = project.program_time;
         report.timings.setup = setup.as_ref().map_or(std::time::Duration::ZERO, |_| setup_time);
-        let Loaded { project: replaced, mut services, setup_diagnostics, setup_fatal, config_paths, base_salt, versions } =
-            *last;
+        let Loaded {
+            project: replaced,
+            mut services,
+            setup_diagnostics,
+            setup_fatal,
+            config_paths,
+            base_salt,
+            versions,
+        } = *last;
         let loaded = match setup {
             Some((setup, log)) => {
                 if let Some(old) = self.setup_reads.replace(log) {
@@ -1368,9 +1379,10 @@ impl<'p> BuildSession<'p> {
                     let out = output_path(services, name, out_dir_override);
                     let intact = |path: &str| listing.intact(&path_key_of(services, path), &committed.output_stamps);
                     !intact(&out)
-                        || project.declaration_outputs(name).iter().any(|declaration| {
-                            !intact(&outputs::overridden(services, declaration, out_dir_override))
-                        })
+                        || project
+                            .declaration_outputs(name)
+                            .iter()
+                            .any(|declaration| !intact(&outputs::overridden(services, declaration, out_dir_override)))
                         || (writes_transformed && {
                             let transformed = services.path_translator.get_output_transformed_path(name);
                             !intact(&outputs::overridden(services, &transformed, out_dir_override))
@@ -1547,7 +1559,8 @@ impl<'p> BuildSession<'p> {
         if check_failed {
             let is_error = |d: &P<Diagnostic>| d.category() == Category::Error;
             let checked = &report.diagnostics[checked_from..checked_to];
-            let program_error = checked.iter().any(|d| is_error(d) && d.file().is_none_or(|f| !file_indices.contains_key(&f)));
+            let program_error =
+                checked.iter().any(|d| is_error(d) && d.file().is_none_or(|f| !file_indices.contains_key(&f)));
             // the project files the checker failed, in the order of their first error (roblox-ts's own
             // comment-directive errors aside, which no TypeScript transformer sees): only these have a checker
             let ts_failing_order: Vec<P<SourceFile>> = {
@@ -1739,7 +1752,9 @@ impl<'p> BuildSession<'p> {
                     }
                 }
             }
-            drop_reported_earlier(report.files.iter_mut().map(|f| &mut f.diagnostics).zip(once.iter().map(Vec::as_slice)));
+            drop_reported_earlier(
+                report.files.iter_mut().map(|f| &mut f.diagnostics).zip(once.iter().map(Vec::as_slice)),
+            );
             report.diagnostics.extend(crate::compile::classify_diagnostics(classify));
             if macro_error.is_none() {
                 report.fatal.extend(transformed.stopped);
@@ -2163,18 +2178,19 @@ impl<'p> BuildSession<'p> {
             let mut results = outputs::write_outputs(services, Some(&listing), &to_write).into_iter();
             // the stamps of the bytes this build left, made from those bytes (never read back after the commit)
             let mut fresh: FxHashMap<String, outputs::Stamp> = FxHashMap::default();
-            let mut note = |path: &str, result: Result<outputs::Written, String>, report: &mut CompileReport| match result {
-                Ok(done) => {
-                    if let Some(stamp) = done.stamp {
-                        fresh.insert(path_key_of(services, path), stamp);
+            let mut note =
+                |path: &str, result: Result<outputs::Written, String>, report: &mut CompileReport| match result {
+                    Ok(done) => {
+                        if let Some(stamp) = done.stamp {
+                            fresh.insert(path_key_of(services, path), stamp);
+                        }
+                        done.written
                     }
-                    done.written
-                }
-                Err(message) => {
-                    report.fatal.push(message);
-                    false
-                }
-            };
+                    Err(message) => {
+                        report.fatal.push(message);
+                        false
+                    }
+                };
             let indices: Vec<usize> = luau.iter().map(|&(i, _, _)| i).collect();
             for (i, result) in indices.into_iter().zip(results.by_ref()) {
                 let path = report.files[i].out_path.clone();
@@ -2257,24 +2273,25 @@ impl<'p> BuildSession<'p> {
                     // them again over its own build), and which of them plugins reported
                     for &file in &files {
                         let key = file.path().to_string();
-                        let diagnostics: Option<(Vec<P<Diagnostic>>, &[P<Diagnostic>])> = match transformed_at.get(&file) {
-                            Some(&t) => {
-                                let known: FxHashSet<P<Diagnostic>> = reported[t].iter().copied().collect();
-                                let mut diagnostics = reported[t].clone();
-                                diagnostics.extend(
-                                    report.files[t]
-                                        .diagnostics
-                                        .iter()
-                                        .copied()
-                                        .filter(|d| !known.contains(d) && !merged_copies.contains(d)),
-                                );
-                                Some((diagnostics, &plugin_reported[t]))
-                            }
-                            None => committed
-                                .as_ref()
-                                .and_then(|c| c.files.get(&key))
-                                .map(|c| (c.diagnostics.clone(), c.plugin_diagnostics.as_slice())),
-                        };
+                        let diagnostics: Option<(Vec<P<Diagnostic>>, &[P<Diagnostic>])> =
+                            match transformed_at.get(&file) {
+                                Some(&t) => {
+                                    let known: FxHashSet<P<Diagnostic>> = reported[t].iter().copied().collect();
+                                    let mut diagnostics = reported[t].clone();
+                                    diagnostics.extend(
+                                        report.files[t]
+                                            .diagnostics
+                                            .iter()
+                                            .copied()
+                                            .filter(|d| !known.contains(d) && !merged_copies.contains(d)),
+                                    );
+                                    Some((diagnostics, &plugin_reported[t]))
+                                }
+                                None => committed
+                                    .as_ref()
+                                    .and_then(|c| c.files.get(&key))
+                                    .map(|c| (c.diagnostics.clone(), c.plugin_diagnostics.as_slice())),
+                            };
                         let unknown = !transformed_at.contains_key(&file)
                             && committed.as_ref().and_then(|c| c.files.get(&key)).is_some_and(|c| !c.replayable);
                         let (kept, no_replay) = diagnostics
@@ -2354,7 +2371,8 @@ impl<'p> BuildSession<'p> {
             .zip(report.files.iter().zip(&reported).map(|(f, reported)| {
                 let known: FxHashSet<P<Diagnostic>> = reported.iter().copied().collect();
                 let mut diagnostics = reported.clone();
-                diagnostics.extend(f.diagnostics.iter().copied().filter(|d| !known.contains(d) && !merged_copies.contains(d)));
+                diagnostics
+                    .extend(f.diagnostics.iter().copied().filter(|d| !known.contains(d) && !merged_copies.contains(d)));
                 diagnostics
             }))
             .collect();

@@ -372,9 +372,11 @@ fn case_clause_hoists(state: &mut TransformState<'_>, clause: P<Node>) -> u32 {
             if state.is_hoisted.contains_key(&symbol) {
                 continue;
             }
-            let used_outside = state.checker.get_references_to_symbol_in_file(file, symbol).into_iter().any(|token| {
-                token != name && is_ancestor_of(case_block, token) && !is_ancestor_of(clause, token)
-            });
+            let used_outside = state
+                .checker
+                .get_references_to_symbol_in_file(file, symbol)
+                .into_iter()
+                .any(|token| token != name && is_ancestor_of(case_block, token) && !is_ancestor_of(clause, token));
             total += u32::from(used_outside);
         }
     }

@@ -78,17 +78,8 @@ impl Interest {
 
     /// Method calls `obj.m(...)` with `m` in `methods` and `obj`'s type carrying `marker`, optional ones
     /// (`obj?.m()`, `obj.m?.()`) and `super.m()` included.
-    pub fn calls_by_receiver(
-        &mut self,
-        methods: &'static [&'static str],
-        marker: &'static str,
-        tag: Tag,
-    ) {
-        self.receiver_calls.push(ReceiverInterest {
-            methods,
-            marker,
-            tag,
-        });
+    pub fn calls_by_receiver(&mut self, methods: &'static [&'static str], marker: &'static str, tag: Tag) {
+        self.receiver_calls.push(ReceiverInterest { methods, marker, tag });
     }
 
     /// Calls `x(...)` (and `obj.x(...)`) whose callee's type carries `marker`.

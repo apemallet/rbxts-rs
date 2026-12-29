@@ -200,7 +200,11 @@ pub mod win32 {
         }
         let c0 = b[0] as char;
         if len == 1 {
-            return if is_sep(c0) { Root { is_absolute: true, root_end: 1, ..Root::default() } } else { Root::default() };
+            return if is_sep(c0) {
+                Root { is_absolute: true, root_end: 1, ..Root::default() }
+            } else {
+                Root::default()
+            };
         }
         if is_sep(c0) {
             if is_sep(b[1] as char) {
@@ -398,12 +402,12 @@ pub mod win32 {
                 // backslash follows them
                 let cwd = cwd();
                 let head: String = cwd.chars().take(2).collect();
-                owned = if head.to_lowercase() != resolved_device.to_lowercase() && cwd.as_bytes().get(2) == Some(&b'\\')
-                {
-                    format!("{resolved_device}\\")
-                } else {
-                    cwd
-                };
+                owned =
+                    if head.to_lowercase() != resolved_device.to_lowercase() && cwd.as_bytes().get(2) == Some(&b'\\') {
+                        format!("{resolved_device}\\")
+                    } else {
+                        cwd
+                    };
                 &owned
             };
             let Root { device, is_absolute, root_end, .. } = root(path);
