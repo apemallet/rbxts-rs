@@ -1,4 +1,4 @@
-//! `CxBackend` over the transform state (docs/design.md §9, §11.3): one [`HookBackend`] per hook call, anchored at the
+//! `CxBackend` over the transform state (docs/design.md, "Plugins"): one [`HookBackend`] per hook call, anchored at the
 //! node being dispatched, with the phase table of `rbxts_plugin::CxBackend` enforced.
 
 use std::path::Path;

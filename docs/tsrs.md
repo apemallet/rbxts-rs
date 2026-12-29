@@ -54,7 +54,7 @@ behaviour, which follows TypeScript 7.1 too; TypeScript 7.1's stands.
   7's span is empty (its layout underlines the character after it).
 - rbxtsc's printed layout (`rbxts_cli/src/pretty.rs` was a port of TypeScript 5's
   `formatDiagnosticsWithColorAndContext`, as roblox-ts prints): rbxtsc prints TypeScript 7.1's, through tsrs's writer
-  (docs/design.md §7): related information on one line with its location, an empty span's next character
+  (docs/design.md, "Diagnostics"): related information on one line with its location, an empty span's next character
   underlined, an error summary, plain output when stdout is not a terminal, LF line ends on Windows too.
 - A declaration map's empty `"sourceRoot":""`: TypeScript 7 leaves it out.
 - A type's property order for plugins (`util/ts5_property_order.rs`, `Cx::ts5_properties_of_type`): plugins get

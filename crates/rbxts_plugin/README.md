@@ -1,7 +1,7 @@
 # rbxts_plugin
 
 The plugin API of rbxts-rs: the traits a compiled-in plugin implements, and the services the compiler offers it
-(docs/design.md §11, with the build lifecycle of §14). `flamework_rs` (in its own repository, flamework-rs) is built on
+(docs/design.md, "Plugins" and "Rebuilds"). `flamework_rs` (in its own repository, flamework-rs) is built on
 it; the compiler (`rbxts_transform`) implements the backend traits.
 
 - `Plugin` (factory), `PluginInstance` (per checker), `Plugin::FilePart` (per file), `Plugin::State` (persistent).

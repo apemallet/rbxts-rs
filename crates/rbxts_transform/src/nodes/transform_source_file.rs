@@ -187,7 +187,7 @@ pub fn transform_source_file(state: &mut TransformState<'_>, node: P<SourceFile>
     let mut statements = transform_statement_list(state, Some(file_node), node.get().statements.nodes());
     crate::plugins::live::pop(state, live);
     // rbxts-rs: plugin end_file, import elision decided on the whole file, plugin imports and header
-    // (docs/design.md §11)
+    // (docs/design.md, "Plugins")
     crate::plugins::dispatch::end_file(state, &mut statements);
 
     if handle_exports(state, node, symbol, &mut statements) {
@@ -225,7 +225,7 @@ pub fn transform_source_file(state: &mut TransformState<'_>, node: P<SourceFile>
     statements.splice(0..0, header_statements);
     statements.splice(0..0, directives);
 
-    // rbxts-rs: Luau's local limit on the complete main chunk, when a plugin added locals (docs/design.md §9)
+    // rbxts-rs: Luau's local limit on the complete main chunk, when a plugin added locals (docs/design.md, "Plugins")
     crate::plugins::dispatch::check_main_chunk(state, &mut statements);
 
     statements

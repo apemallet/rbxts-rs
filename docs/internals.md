@@ -85,10 +85,11 @@ change.
 
 ## Building a project (`rbxts_transform`)
 
-`crates/rbxts_transform` is roblox-ts master's `src/TSTransformer` ported module by module (docs/design.md §9b), with
-the build pipeline (`compile_project`: load → setup → check → transform → render → write changed outputs). A build with
-errors reports what roblox-ts reports (up to the first error, see **The first error** below) and writes nothing,
-unless asked to (`--write-partial`: every transformed file's diagnostics, uncut, and the files without errors written).
+`crates/rbxts_transform` is roblox-ts master's `src/TSTransformer` ported module by module (docs/design.md, "The
+transform"), with the build pipeline (`compile_project`: load → setup → check → transform → render → write changed
+outputs). A build with errors reports what roblox-ts reports (up to the first error, see **The first error** below) and
+writes nothing, unless asked to (`--write-partial`: every transformed file's diagnostics, uncut, and the files without
+errors written).
 
 ```sh
 cd <project>
@@ -188,8 +189,8 @@ reads (the folders its include patterns listed included) or plugin inputs, no ou
 `BuildSession::needs_build`) is not built, and its last diagnostics
 are reported again, as roblox-ts does in watch mode. A solution root (no files of its own) only copies the runtime
 include, and only when every project built: roblox-ts copies it whatever the build does, rbxts-rs writes nothing
-for a failing build (docs/design.md §14), on purpose. Graph errors (TS6306, TS6310, TS6202) are printed as roblox-ts's
-`DiagnosticError` prints them. The root program reads a referenced project's output
+for a failing build (docs/design.md, "Rebuilds"), on purpose. Graph errors (TS6306, TS6310, TS6202) are printed as
+roblox-ts's `DiagnosticError` prints them. The root program reads a referenced project's output
 declarations where module resolution names its sources; the incremental closure and the transform order follow that
 redirect, so an edit in a referenced project reaches its importers. `rbxtsc -w` watches every project of the graph
 and ignores every project's output roots. Deviations: `--out-dir` builds the root project only (roblox-ts would point
@@ -215,8 +216,8 @@ stock) and `write_transformed_without_transformers`.
 
 ## Plugins (`rbxts_plugin`, `rbxts_transform::plugins`, `rbxts_cli`)
 
-`crates/rbxts_plugin` is the plugin API (docs/design.md §11); `rbxts_transform::plugins` is the compiler side: the
-backends, the dispatch tables built from each instance's `Interest`, and the build lifecycle (activation from the
+`crates/rbxts_plugin` is the plugin API (docs/design.md, "Plugins"); `rbxts_transform::plugins` is the compiler side:
+the backends, the dispatch tables built from each instance's `Interest`, and the build lifecycle (activation from the
 tsconfig's `plugins` entries, `setup`, `finish`, the late-string key check, render after finish, the commit with atomic
 writes, `explain_checker_diagnostic` on files that fail checking). The lifecycle across builds (kept `Shared`s,
 committed states, cached file parts and late values) is `rbxts_transform::build` (below).
@@ -253,11 +254,11 @@ hand-checked `expected/` Luau, and runs their failure modes.
 
 ## Incremental and watch builds (`rbxts_transform::build`, `rbxtsc -w`)
 
-`BuildSession` (docs/design.md §14) runs every build: `rbxtsc build` is one session with one build, `rbxtsc -w` one
-session rebuilt on file system events. A build is clean (every file), incremental (a new process for an `incremental` or
-`composite` project, reading `<base>.rbxts-rs.tsbuildinfo`, which sits beside roblox-ts's build info) or a watch rebuild.
-Every build loads the program (over a cache of parsed files) and the project setup again, as roblox-ts does, so module
-resolution sees packages installed or upgraded since the last build.
+`BuildSession` (docs/design.md, "Rebuilds") runs every build: `rbxtsc build` is one session with one build, `rbxtsc -w`
+one session rebuilt on file system events. A build is clean (every file), incremental (a new process for an
+`incremental` or `composite` project, reading `<base>.rbxts-rs.tsbuildinfo`, which sits beside roblox-ts's build info)
+or a watch rebuild. Every build loads the program (over a cache of parsed files) and the project setup again, as
+roblox-ts does, so module resolution sees packages installed or upgraded since the last build.
 
 - **What is transformed:** every file after a change of the salt (the compiler binary, options, tsconfig and Rojo
   texts, the plugin list and tsconfig entries) or when a plugin's `setup` runs again or read a changed build input

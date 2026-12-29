@@ -1,4 +1,4 @@
-//! `probe-inputs`: a plugin that uses every build input and persistence method of docs/design.md §14, for the
+//! `probe-inputs`: a plugin that uses every build input and persistence method of docs/design.md, "Rebuilds", for the
 //! compiler's watch, incremental and commit tests. It claims nothing; what it reads shows in a header of the files that
 //! ask for it and in its artifacts. Paths are relative to the project directory.
 //!

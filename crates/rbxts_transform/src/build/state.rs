@@ -1,5 +1,5 @@
-//! The compiler's incremental state on disk (docs/design.md §14), for an `incremental` or `composite` project: what the
-//! next build in a new process needs to transform only the changed closure.
+//! The compiler's incremental state on disk (docs/design.md, "Rebuilds"), for an `incremental` or `composite` project:
+//! what the next build in a new process needs to transform only the changed closure.
 //!
 //! It sits beside roblox-ts's build info, as `<base>.rbxts-rs.tsbuildinfo` (roblox-ts's `<base>.rbxtsc.tsbuildinfo`
 //! has another format), and is written last in the commit (after the plugins' state files), so a crash never
