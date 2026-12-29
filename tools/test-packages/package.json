@@ -1,0 +1,14 @@
+{
+  "name": "test-packages",
+  "description": "The @rbxts packages that the tests link into their projects",
+  "private": true,
+  "scripts": {
+    "postinstall": "node patch-iterables.mjs"
+  },
+  "dependencies": {
+    "@rbxts/compiler-types": "github:roblox-ts/compiler-types#314b208523e7d16231cb22ddf26dc0af234bab85",
+    "@rbxts/services": "1.6.0",
+    "@rbxts/testez": "0.4.2-ts.0",
+    "@rbxts/types": "1.0.950"
+  }
+}
