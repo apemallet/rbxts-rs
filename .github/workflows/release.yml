@@ -128,3 +128,27 @@ jobs:
           npm/pack.sh "${TAG#v}" programs dist
       - run: cd dist && sha256sum rbxts* | tee SHA256SUMS
       - run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # npm trusts this workflow (the package's settings on npmjs.com), so there is no token to keep.
+  # A version on npm can't be replaced, so it is published only with the program of every system.
+  npm:
+    needs: [release, build, upload]
+    if: always() && !cancelled() && needs.build.result == 'success' && needs.upload.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release.outputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: gh release download "$TAG" --pattern rbxts-rs.tgz --repo "$GITHUB_REPOSITORY"
+      - run: |
+          if npm view "rbxts-rs@${TAG#v}" version; then
+            echo "npm has this version already"
+          else
+            npm publish ./rbxts-rs.tgz
+          fi
