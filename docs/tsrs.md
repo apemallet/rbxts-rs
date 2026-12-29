@@ -117,16 +117,11 @@ Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so 
    accessors, flags and symbol lookups. This is mechanical, and the compiler finds all of it. An item upstream made
    private again is reached through a public equivalent (an `*_exported` wrapper, a getter), as above.
 4. **Catch behaviour changes.** These are the subtle part, because they compile cleanly but change the output. Run
-   parity on both corpora and compare with the baselines:
-   - the roblox-ts tests project, 72 files;
-   - the real project with Flamework off, 605 files.
-
-   Compare each corpus's `rbxts-bench build --parity <stock reference> --report <file>` with main's report, plus
-   `cargo test --workspace` for the fixtures and plugin tests. Some files differ from stock on purpose, where
-   rbxts-rs fixes a roblox-ts bug ([`differences.md`](differences.md)). The corpora's
-   tsconfigs list their `types` (TypeScript 7 loads no type-root package by itself). Any other differing file is a behaviour change. Find
-   the tsrs commit that caused it, then either adapt rbxts-rs (with a `// rbxts-rs:` note) or report it upstream.
-5. **Re-measure** `rbxts-bench load` and a full build (see `bench/RESULTS.md`), so a performance regression doesn't
+   `just ci` and `just test-roblox-ts`. Then build a few large projects with `main` and with the update, and compare
+   their outputs (`rbxts-bench build --parity <folder of main's output> --report <file>`). An update should change
+   nothing. For each file that differs, find the tsrs commit that caused it, then either adapt rbxts-rs (with a
+   `// rbxts-rs:` note) or report it upstream.
+5. **Re-measure** `rbxts-bench load` and a full build (see `bench/README.md`), so a performance regression doesn't
    slip in.
 6. **Check again before merging:** re-run parity on the result as it will merge.
 
@@ -245,8 +240,7 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
   stock's). With the `this` parameter left out, or the parameter annotated, both agree.
 
 ## Deliberate differences: roblox-ts bugs rbxts-rs fixes
-Not TypeScript 7 matters, listed here too so every difference from stock is in one place (`internals.md` has them with
-the build): the output fixes in [`differences.md`](differences.md), and one in
+Not TypeScript 7 matters, listed here too so every difference from stock is in one place: the output fixes in [`differences.md`](differences.md), and one in
 diagnostics.
 
 - **A comment directive's error span.** Without `--allowCommentDirectives`, roblox-ts reports each `@ts-ignore`,
