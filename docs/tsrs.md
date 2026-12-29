@@ -8,7 +8,7 @@ Stock roblox-ts runs on TypeScript 5. rbxts-rs reads and checks a project as Typ
 module resolution and diagnostics are TypeScript 7.1's, by design. TypeScript 5
 behaviour is reproduced only where the emitted Luau or the plugin API needs it: where Luau would run otherwise, where
 it must agree with Luau stock roblox-ts compiled (npm packages ship such Luau), or where a plugin relies on it.
-Projects move their tsconfig to TypeScript 7.1 (the README, "Upgrading a roblox-ts project to rbxts-rs"), and
+Projects move their tsconfig to TypeScript 7.1 (`upgrading.md`), and
 TypeScript transformers are rewritten as rbxts-rs plugins anyway, so neither is a reason to keep TypeScript 5
 behaviour.
 
@@ -109,7 +109,7 @@ Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so 
    every tsrs entry in `Cargo.toml`.
    - If the new tsrs raises `rust-version` (its `Cargo.toml`), move to that toolchain (the `channel` of tsrs's
      `rust-toolchain.toml` names a patch level; a later patch of the same minor alone is no reason to
-     move): `channel` in `rust-toolchain.toml`, `rust-version` in `Cargo.toml` and the README's install
+     move): `channel` in `rust-toolchain.toml`, `rust-version` in `Cargo.toml` and `installing.md`'s install
      commands; `templates/compiler/rust-toolchain.toml` follows with the skeleton after the release tag. The exact
      version, never `stable`: the toolchain file is part of the skeleton's config hash, and a moving channel would
      change a release's bytes between builds.
@@ -480,7 +480,7 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
   stock's). With the `this` parameter left out, or the parameter annotated, both agree.
 
 ## Deliberate differences: roblox-ts bugs rbxts-rs fixes
-Not TypeScript 7 matters, listed here too so every difference from stock is in one place (the README has them with
+Not TypeScript 7 matters, listed here too so every difference from stock is in one place (`internals.md` has them with
 the build): the output fixes of the divergence manifest (`crates/rbxts_bench/parity/divergences.json`), and one in
 diagnostics.
 
