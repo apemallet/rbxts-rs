@@ -858,6 +858,19 @@ pub fn is_path_descendant_of(file_path: &str, dir_path: &str) -> bool {
     matches!(nodepath::relation(dir_path, file_path), nodepath::Relation::Same | nodepath::Relation::Inside { .. })
 }
 
+/// The project's own `node_modules`, then the one of every type root that is a scope in one (`node_modules/@scope`).
+fn package_dirs(node_modules_path: &str, type_roots: &[String]) -> Vec<String> {
+    let mut dirs = vec![nodepath::normalize(node_modules_path)];
+    for type_root in type_roots {
+        let type_root = nodepath::resolve(&[type_root]);
+        let dir = nodepath::dirname(&type_root);
+        if nodepath::basename(dir) == NODE_MODULES && !dirs.iter().any(|known| known == dir) {
+            dirs.push(dir.to_owned());
+        }
+    }
+    dirs
+}
+
 /// `FILENAME_WARNINGS`: `init.*` source names that should be `index.*`.
 fn file_name_warning(base_name: &str) -> Option<String> {
     let rest = base_name.strip_prefix("init")?;
@@ -902,6 +915,9 @@ pub struct ProjectServices {
     pub runtime_lib_rbx_path: Option<RbxPath>,
     /// The program's type roots (`typeRoots`, or TypeScript's defaults), absolute.
     pub type_roots: Vec<String>,
+    /// The `node_modules` folders packages are imported from: the project's own, then those the type roots are in,
+    /// such as the one at the root of a workspace.
+    pub package_dirs: Vec<String>,
     /// Whether file names compare case-sensitively (TypeScript's `useCaseSensitiveFileNames`).
     pub use_case_sensitive_file_names: bool,
     /// Warnings so far (Rojo config search, resolver warnings), in roblox-ts's order.
@@ -1029,8 +1045,10 @@ impl ProjectSetup {
         }
 
         // checkFileName
+        let package_dirs = package_dirs(&data.node_modules_path, &type_roots);
         for f in files {
-            if !nodepath::normalize(f.file_name).starts_with(&data.node_modules_path) {
+            let file_name = nodepath::normalize(f.file_name);
+            if !package_dirs.iter().any(|dir| file_name.starts_with(dir)) {
                 let base_name = nodepath::basename(f.file_name);
                 if let Some(suggested) = file_name_warning(base_name) {
                     diagnostics.push(ProjectDiagnostic::error(format!(
@@ -1076,6 +1094,7 @@ impl ProjectSetup {
             project_type,
             runtime_lib_rbx_path,
             type_roots,
+            package_dirs,
             use_case_sensitive_file_names,
             warnings,
             packages: Default::default(),
@@ -1103,6 +1122,19 @@ impl ProjectServices {
     pub fn node_modules_main_for(&self, types_path: &str) -> Option<&str> {
         let key = tspath::get_canonical_file_name(&nodepath::normalize(types_path), self.use_case_sensitive_file_names);
         self.node_modules_path_mapping.get(&key).map(String::as_str)
+    }
+
+    /// The folder of [`Self::package_dirs`] that `path` is in, and the scope it is in there (its first folder).
+    pub fn package_dir_and_scope(&self, path: &str) -> Option<(&str, String)> {
+        let dir = self.package_dirs.iter().find(|dir| is_path_descendant_of(path, dir))?;
+        let scope = nodepath::relative(dir, path).split(['/', '\\']).next().unwrap_or_default().to_owned();
+        Some((dir, scope))
+    }
+
+    /// Whether the type roots list `scope` of the `node_modules` folder `dir`.
+    pub fn is_type_root(&self, dir: &str, scope: &str) -> bool {
+        let scoped_modules = nodepath::normalize(&nodepath::join(&[dir, scope]));
+        self.type_roots.iter().any(|type_root| nodepath::normalize(type_root) == scoped_modules)
     }
 
     /// The instance path of a package file relative to its package root (`findRelativeRbxPath`), trying each type

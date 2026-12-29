@@ -1,0 +1,5 @@
+{
+	"name": "preserved-links-fixture",
+	"private": true,
+	"workspaces": ["packages/*"]
+}

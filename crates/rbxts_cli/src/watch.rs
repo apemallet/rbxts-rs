@@ -738,13 +738,14 @@ fn watched_set(session: &BuildSession<'_>) -> Option<Watched> {
     watched.committed_outputs.extend(session.committed_outputs().into_iter().map(|(path, stamp)| (key(&path), stamp)));
     watched.flat.insert(project_dir.clone());
     // node_modules, its scopes and the type roots: packages appearing or going
-    let node_modules = services.data.node_modules_path.clone();
-    watched.add_module_dir(&node_modules, &mut dirs);
-    if let Ok(entries) = std::fs::read_dir(&node_modules) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('@') && std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
-                watched.add_module_dir(&nodepath::join(&[&node_modules, &name]), &mut dirs);
+    for node_modules in &services.package_dirs {
+        watched.add_module_dir(node_modules, &mut dirs);
+        if let Ok(entries) = std::fs::read_dir(node_modules) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('@') && std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
+                    watched.add_module_dir(&nodepath::join(&[node_modules, &name]), &mut dirs);
+                }
             }
         }
     }
@@ -772,23 +773,27 @@ fn watched_set(session: &BuildSession<'_>) -> Option<Watched> {
             }
         }
         if !specifier.starts_with('.') && !nodepath::is_absolute(&specifier) {
-            let mut package = node_modules.clone();
-            for part in specifier.split('/').take(if specifier.starts_with('@') { 2 } else { 1 }) {
-                package = nodepath::join(&[&package, part]);
-                watched.plugin_package_dirs.insert(key(&package));
-                watched.cover(&package, &mut dirs);
+            for node_modules in &services.package_dirs {
+                let mut package = node_modules.clone();
+                for part in specifier.split('/').take(if specifier.starts_with('@') { 2 } else { 1 }) {
+                    package = nodepath::join(&[&package, part]);
+                    watched.plugin_package_dirs.insert(key(&package));
+                    watched.cover(&package, &mut dirs);
+                }
+                watched.add_package(&package, &mut dirs, true);
             }
-            watched.add_package(&package, &mut dirs, true);
         }
     }
     // the packages an unresolved import names, where they would be installed
     for name in session.unresolved_packages() {
-        let mut dir = node_modules.clone();
-        for part in name.split('/').take(if name.starts_with('@') { 2 } else { 1 }) {
-            dir = nodepath::join(&[&dir, part]);
+        for node_modules in &services.package_dirs {
+            let mut dir = node_modules.clone();
+            for part in name.split('/').take(if name.starts_with('@') { 2 } else { 1 }) {
+                dir = nodepath::join(&[&dir, part]);
+            }
+            watched.cover(&dir, &mut dirs);
+            watched.add_package(&dir, &mut dirs, true);
         }
-        watched.cover(&dir, &mut dirs);
-        watched.add_package(&dir, &mut dirs, true);
     }
     for file in &program_files {
         if file.starts_with("bundled:") {
