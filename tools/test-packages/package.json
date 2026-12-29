@@ -2,9 +2,6 @@
   "name": "test-packages",
   "description": "The @rbxts packages that the tests link into their projects",
   "private": true,
-  "scripts": {
-    "postinstall": "node patch-iterables.mjs"
-  },
   "dependencies": {
     "@rbxts/compiler-types": "github:roblox-ts/compiler-types#314b208523e7d16231cb22ddf26dc0af234bab85",
     "@rbxts/roact": "github:roblox-ts/roact#5122d865bc6f772a6299ba120258f96de94ac125",

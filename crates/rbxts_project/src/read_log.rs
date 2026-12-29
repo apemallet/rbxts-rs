@@ -19,6 +19,7 @@ use std::time::SystemTime;
 
 use tsrs_vfs::{Entries, FS, FileInfo};
 
+use crate::compiler_types;
 use crate::stamp::{self, FileStamp};
 
 /// What reads of one path learned (several reads of a path add up).
@@ -512,27 +513,33 @@ impl ReadLog {
     }
 }
 
-/// A file system that records reads in a [`ReadLog`]. Writes are not recorded.
-pub(crate) struct RecordingFs<T: FS> {
+/// The project's file system. It records reads in a [`ReadLog`], when there is one (not writes), and gives the program
+/// `@rbxts/compiler-types` as TypeScript 7 needs it ([`compiler_types::for_typescript_7`]).
+pub(crate) struct ProjectFs<T: FS> {
     pub inner: T,
-    pub log: std::sync::Arc<ReadLog>,
+    pub log: Option<std::sync::Arc<ReadLog>>,
 }
 
-impl<T: FS> FS for RecordingFs<T> {
+impl<T: FS> FS for ProjectFs<T> {
     fn use_case_sensitive_file_names(&self) -> bool {
         self.inner.use_case_sensitive_file_names()
     }
 
     fn file_exists(&self, path: &str) -> bool {
         let exists = self.inner.file_exists(path);
-        self.log.see(path, if exists { Seen::FILE } else { Seen::NO_FILE });
+        if let Some(log) = &self.log {
+            log.see(path, if exists { Seen::FILE } else { Seen::NO_FILE });
+        }
         exists
     }
 
     fn read_file(&self, path: &str) -> Option<String> {
         let text = self.inner.read_file(path);
-        self.log.see_text(path, text.as_deref());
-        text
+        // the log compares with the disk, so it gets the text that is there
+        if let Some(log) = &self.log {
+            log.see_text(path, text.as_deref());
+        }
+        text.map(|text| compiler_types::for_typescript_7(path, text))
     }
 
     fn write_file(&self, path: &str, data: &str) -> Result<(), String> {
@@ -553,7 +560,9 @@ impl<T: FS> FS for RecordingFs<T> {
 
     fn directory_exists(&self, path: &str) -> bool {
         let exists = self.inner.directory_exists(path);
-        self.log.see(path, if exists { Seen::DIR } else { Seen::NO_DIR });
+        if let Some(log) = &self.log {
+            log.see(path, if exists { Seen::DIR } else { Seen::NO_DIR });
+        }
         exists
     }
 
@@ -564,7 +573,9 @@ impl<T: FS> FS for RecordingFs<T> {
             .iter()
             .map(|name| (name.clone(), EntryKind::File, false))
             .chain(entries.directories.iter().map(|name| (name.clone(), EntryKind::Dir, false)));
-        self.log.see_listing(path, ListingView::Ts, seen);
+        if let Some(log) = &self.log {
+            log.see_listing(path, ListingView::Ts, seen);
+        }
         entries
     }
 
@@ -575,13 +586,17 @@ impl<T: FS> FS for RecordingFs<T> {
             Some(_) => Seen::FILE,
             None => Seen::NO_FILE | Seen::NO_DIR,
         };
-        self.log.see(path, seen);
+        if let Some(log) = &self.log {
+            log.see(path, seen);
+        }
         info
     }
 
     fn realpath(&self, path: &str) -> String {
         let answer = self.inner.realpath(path);
-        self.log.see_realpath(path, &answer);
+        if let Some(log) = &self.log {
+            log.see_realpath(path, &answer);
+        }
         answer
     }
 }
