@@ -41,7 +41,18 @@ pub fn transform_assignment_pattern_element(
         value = id;
     }
 
-    if nested {
+    transform_assignment_pattern_target(state, prereqs, target, value_prereqs, value);
+}
+
+/// `transformAssignmentPatternTarget`: assigns `value` to a target without a default.
+pub fn transform_assignment_pattern_target(
+    state: &mut TransformState<'_>,
+    prereqs: &mut Prereqs,
+    target: P<Node>,
+    value_prereqs: Prereqs,
+    value: Expr,
+) {
+    if matches!(target.kind(), Kind::ArrayLiteralExpression | Kind::ObjectLiteralExpression) {
         assert!(value.is_any_identifier(), "a nested pattern reads an identifier");
         prereqs.push_list(value_prereqs.statements);
         if target.kind() == Kind::ArrayLiteralExpression {
@@ -64,6 +75,7 @@ pub fn transform_assignment_pattern_element(
             id,
             &get_effects_of_statements(&value_prereqs.statements),
             &get_effects(&value),
+            false,
         );
         prereqs.push_list(value_prereqs.statements);
         prereqs.push(create::assignment(id, AssignmentOperator::Assign, value));

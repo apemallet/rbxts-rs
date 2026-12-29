@@ -12,7 +12,7 @@ use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::shared::diagnostics::errors;
 use crate::util::evaluation::plan::{EvaluationOperand, plan_evaluation};
 use crate::util::types::is_possibly_undefined;
-use crate::util::wrap_return_if_lua_tuple::wrap_return_if_lua_tuple;
+use crate::util::wrap_return_if_lua_tuple::wrap_macro_return_if_lua_tuple;
 
 /// Which table the macro came from.
 #[derive(Clone, Copy)]
@@ -100,5 +100,9 @@ pub fn transform_macro_call(
             }
         }
     });
-    wrap_return_if_lua_tuple(state, node, result)
+    // these intrinsics consume a single value without introducing a generic call
+    if matches!(r#macro, MacroKind::Call(_)) && matches!(name, "identity" | "assert") {
+        return result;
+    }
+    wrap_macro_return_if_lua_tuple(state, node, result)
 }

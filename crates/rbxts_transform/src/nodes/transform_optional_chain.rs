@@ -5,23 +5,25 @@ use rbxts_luau::{AssignmentOperator, BinaryOperator, ElseBody, Expr, Stmt, creat
 use tsrs_ast::{Kind, Node};
 use tsrs_core::P;
 
-use crate::classes::prereqs::Prereqs;
+use crate::classes::prereqs::{Prereqs, is_same_temp};
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_call_expression::{
-    transform_call_expression_inner, transform_element_call_expression_inner, transform_property_call_expression_inner,
+    PropertyKey, transform_call_expression_inner, transform_element_call_access,
+    transform_element_call_expression_inner, transform_property_call_expression_inner,
 };
 use crate::nodes::expressions::transform_element_access_expression::transform_element_access_expression_inner;
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::nodes::expressions::transform_property_access_expression::transform_property_access_expression_inner;
 use crate::plugins::backend::{OptionalCall, OptionalReceiver};
 use crate::shared::diagnostics::errors;
-use crate::util::add_one_if_array_type::add_one_if_array_type;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
-use crate::util::ensure_transform_order::ensure_transform_order;
+use crate::util::ensure_transform_order::transform_arguments;
+use crate::util::evaluation::effects::{can_discard, get_effects};
 use crate::util::is_method::is_method;
 use crate::util::symbols::is_used_as_statement;
 use crate::util::traversal::skip_downwards;
 use crate::util::types::get_first_defined_symbol;
+use crate::util::wrap_expression_statement::wrap_expression_statement;
 use crate::util::wrap_return_if_lua_tuple::wrap_return_if_lua_tuple;
 use rbxts_plugin::AccessPosition;
 
@@ -53,8 +55,6 @@ pub enum ChainItemKind {
     ElementCall {
         /// The callee, `a[index]`.
         expression: P<Node>,
-        /// The index expression.
-        argument_expression: P<Node>,
         /// The call itself is optional (`a[index]?.(…)`).
         call_optional: bool,
     },
@@ -150,7 +150,6 @@ pub fn flatten_optional_chain(mut expression: P<Node>) -> (Vec<ChainItem>, P<Nod
                         chain.push(ChainItem {
                             kind: ChainItemKind::ElementCall {
                                 expression: sub_exp,
-                                argument_expression: access.argument_expression,
                                 call_optional,
                             },
                             node: expression,
@@ -163,6 +162,10 @@ pub fn flatten_optional_chain(mut expression: P<Node>) -> (Vec<ChainItem>, P<Nod
                         expression = sub_exp;
                     }
                 }
+            }
+            // `a?.b!.c`: the rest of the chain stays inside the nil check
+            Kind::NonNullExpression if tsrs_ast::is_optional_chain(expression) => {
+                expression = expression.expression().expect("a non-null expression has an expression");
             }
             _ => break,
         }
@@ -200,35 +203,18 @@ pub(crate) fn transform_chain_item(
             name,
             item.args(),
         ),
-        ChainItemKind::ElementCall { expression, argument_expression, .. } => transform_element_call_expression_inner(
-            state,
-            prereqs,
-            item.node,
-            expression,
-            base_expression,
-            argument_expression,
-            item.args(),
-        ),
+        ChainItemKind::ElementCall { expression, .. } => {
+            transform_element_call_expression_inner(state, prereqs, item.node, expression, base_expression, item.args())
+        }
     }
 }
 
-/// The callee of an optional call, read from its receiver into the chain's temporary.
-enum CalleeKey {
-    /// `receiver.name`
-    Name(&'static str),
-    /// `receiver[index]`, the index compiled already.
-    Index(Expr),
-    /// A plugin's `property_key` answer.
-    Rewritten(String),
-}
-
-impl CalleeKey {
-    fn read(self, receiver: Expr) -> Expr {
-        match self {
-            CalleeKey::Name(name) => create::property(convert_to_indexable_expression(receiver), name),
-            CalleeKey::Index(index) => create::computed_index(convert_to_indexable_expression(receiver), index),
-            CalleeKey::Rewritten(key) => crate::plugins::backend::keyed_access(receiver, &key),
-        }
+/// The callee of an optional call, read from its receiver.
+fn read_callee(receiver: Expr, key: PropertyKey) -> Expr {
+    let receiver = convert_to_indexable_expression(receiver);
+    match key {
+        PropertyKey::Name(name) => create::property(receiver, name),
+        PropertyKey::Index(index) => create::computed_index(receiver, index),
     }
 }
 
@@ -249,7 +235,7 @@ pub(crate) fn transform_optional_call_value(
         state.add_diagnostic(errors::no_optional_macro_call(item.node));
         return None;
     }
-    let mut args = ensure_transform_order(state, prereqs, item.args());
+    let mut args = transform_arguments(state, prereqs, item.args());
     if let Some(self_arg) = &call.self_arg {
         args.insert(0, self_arg.clone());
     }
@@ -273,10 +259,6 @@ pub(crate) fn temp_name_for(state: &TransformState<'_>, node: P<Node>) -> String
     }
 }
 
-fn same_temp(a: &Expr, b: &Expr) -> bool {
-    matches!((a, b), (Expr::TemporaryIdentifier(x), Expr::TemporaryIdentifier(y)) if x.id == y.id)
-}
-
 fn create_or_set_temp_id(
     state: &TransformState<'_>,
     prereqs: &mut Prereqs,
@@ -287,7 +269,7 @@ fn create_or_set_temp_id(
     match temp_id {
         None => prereqs.push_to_var(expression, &temp_name_for(state, node)),
         Some(temp_id) => {
-            if !same_temp(&temp_id, &expression) {
+            if !is_same_temp(&temp_id, &expression) {
                 prereqs.push(create::assignment(temp_id.clone(), AssignmentOperator::Assign, expression));
             }
             temp_id
@@ -315,10 +297,9 @@ fn transform_optional_chain_inner(
         let mut self_param: Option<Expr> = None;
         // rbxts-rs: an optional call's callee is read from its receiver into the temporary after the call was
         // offered to plugins, so that a receiver `compile_receiver` binds is declared before that read
-        let mut callee_read: Option<(Expr, CalleeKey)> = None;
-        // rbxts-rs: the statements that still evaluate a computed key a plugin rewrote, when the receiver is optional:
-        // placed inside the receiver's nil check, before the callee read (`a?.[k()]?.()` does not run `k()` for a nil
-        // `a`)
+        let mut callee_read: Option<(Expr, PropertyKey)> = None;
+        // the statements of a computed key with an optional receiver: placed inside the receiver's nil check, before
+        // the callee read (`a?.[k()]?.()` does not run `k()` for a nil `a`)
         let mut key_statements: Vec<Stmt> = Vec::new();
 
         if item.is_compound_call() {
@@ -338,42 +319,28 @@ fn transform_optional_chain_inner(
             }
 
             if item.call_optional() {
-                // rbxts-rs: a plugin's `property_key` for the callee
-                let rewritten = crate::plugins::dispatch::rewritten_key(state, item.access(), AccessPosition::Callee);
-                let key = match (item.kind, rewritten) {
-                    (_, Some(key)) => {
-                        // a computed argument is still evaluated, after the receiver: inside the receiver's nil check
-                        // for an optional receiver (the receiver is then the temporary, which the key cannot change)
-                        let statements = crate::plugins::dispatch::replaced_key_statements(state, item.access());
-                        if item.optional {
-                            key_statements = statements;
-                        } else {
-                            base_expression =
-                                crate::plugins::dispatch::place_key_statements(prereqs, base_expression, statements);
-                        }
-                        CalleeKey::Rewritten(key)
-                    }
-                    (ChainItemKind::PropertyCall { name, .. }, None) => CalleeKey::Name(name),
-                    (ChainItemKind::ElementCall { expression, argument_expression, .. }, None) => {
-                        let exp_type = state.get_type(expression.as_element_access_expression().expression);
-                        // rbxts-rs: fixes roblox-ts (transformOptionalChain.ts:264) running the key's prerequisites
-                        // before the receiver's nil check: `x?.[(kv = 1, "m")]?.()` ran `kv = 1` for a nil `x`. They
-                        // go inside the check, as a plugin-rewritten key's do; for a receiver that is not optional,
-                        // after it (captured when they could change it)
+                let key = match item.kind {
+                    ChainItemKind::ElementCall { expression, .. } => {
+                        // the key belongs after the receiver's nil check and before the callee's
                         let mut key_prereqs = Prereqs::new();
-                        let argument = transform_expression(state, &mut key_prereqs, argument_expression);
+                        let (base, key) =
+                            transform_element_call_access(state, &mut key_prereqs, expression, base_expression);
+                        base_expression = base;
                         if item.optional {
                             key_statements = key_prereqs.statements;
                         } else {
-                            base_expression = crate::plugins::dispatch::place_key_statements(
-                                prereqs,
-                                base_expression,
-                                key_prereqs.statements,
-                            );
+                            prereqs.push_list(key_prereqs.statements);
                         }
-                        CalleeKey::Index(add_one_if_array_type(state, exp_type, argument))
+                        key
                     }
-                    _ => unreachable!(),
+                    ChainItemKind::PropertyCall { expression, name, .. } => {
+                        // rbxts-rs: a plugin's `property_key` for the callee
+                        match crate::plugins::dispatch::rewritten_key(state, expression, AccessPosition::Callee) {
+                            Some(key) => crate::plugins::dispatch::rewritten_callee_key(state, expression, &key),
+                            None => PropertyKey::Name(name.to_owned()),
+                        }
+                    }
+                    _ => unreachable!("not a compound call"),
                 };
                 callee_read = Some((base_expression, key));
                 base_expression = Expr::None;
@@ -422,10 +389,11 @@ fn transform_optional_chain_inner(
         };
         let is_used = !new_value.is_none() && !is_used_as_statement(item.node);
 
-        if !same_temp(&temp, &new_value) && is_used {
+        if !is_same_temp(&temp, &new_value) && is_used {
             branch_prereqs.push(create::assignment(temp.clone(), AssignmentOperator::Assign, new_value));
-        } else if new_value.is_call() {
-            branch_prereqs.push(create::call_statement(new_value));
+        } else if !can_discard(&get_effects(&new_value)) {
+            // a macro can leave effects inside a non-call expression
+            branch_prereqs.push_list(wrap_expression_statement(new_value));
         }
 
         if let Some((mut receiver, key)) = callee_read {
@@ -435,7 +403,7 @@ fn transform_optional_chain_inner(
                 receiver_prereqs.push(binding);
                 receiver = bound;
             }
-            let callee = key.read(receiver);
+            let callee = read_callee(receiver, key);
             if declared {
                 let Expr::TemporaryIdentifier(id) = &temp else { unreachable!("a new temporary") };
                 receiver_prereqs.push(create::local(id.clone(), Some(callee)));

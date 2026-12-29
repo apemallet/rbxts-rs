@@ -93,6 +93,11 @@ impl Prereqs {
     }
 }
 
+/// Both expressions are the same temporary.
+pub fn is_same_temp(a: &Expr, b: &Expr) -> bool {
+    matches!((a, b), (Expr::TemporaryIdentifier(x), Expr::TemporaryIdentifier(y)) if x.id == y.id)
+}
+
 /// An identifier expression as an [`AnyIdentifier`]; panics on other expressions (a compiler bug).
 pub fn as_any_identifier(expression: Expr) -> AnyIdentifier {
     AnyIdentifier::try_from(expression).unwrap_or_else(|e| panic!("expected an identifier, got {e:?}"))

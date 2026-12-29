@@ -1,8 +1,7 @@
 //! `nodes/statements/transformForStatement.ts`: `for (init; condition; incrementor)` as a numeric `for` loop when
 //! `--optimizedLoops` allows it, otherwise as a `while` loop.
 
-use rbxts_luau::{AssignmentOperator, ElseBody, Expr, IfStatement, Stmt, UnaryOperator, create};
-use rustc_hash::FxHashSet;
+use rbxts_luau::{AssignmentOperator, ElseBody, Expr, Stmt, TemporaryIdentifier, UnaryOperator, create};
 use tsrs_ast::{Kind, Node, NodeFlags, Symbol};
 use tsrs_core::P;
 
@@ -22,41 +21,6 @@ use crate::util::get_literal_number_value::get_literal_number_value;
 use crate::util::offset::offset;
 use crate::util::traversal::{get_ancestor, is_ancestor_of, skip_downwards, source_file_of};
 
-fn add_finalizers_to_if_statement(node: &mut IfStatement, finalizers: &[Stmt]) {
-    if !node.statements.is_empty() {
-        add_finalizers(&mut node.statements, finalizers);
-    }
-    match &mut node.else_body {
-        ElseBody::Block(statements) => {
-            if !statements.is_empty() {
-                add_finalizers(statements, finalizers);
-            }
-        }
-        ElseBody::If(else_if) => add_finalizers_to_if_statement(else_if, finalizers),
-    }
-}
-
-/// `addFinalizers`: a copy of `finalizers` before every `continue` of the loop body (through `do` and `if` blocks).
-fn add_finalizers(list: &mut Vec<Stmt>, finalizers: &[Stmt]) {
-    let mut i = 0;
-    while i < list.len() {
-        match &mut list[i] {
-            Stmt::Continue => {
-                list.splice(i..i, finalizers.iter().cloned());
-                i += finalizers.len();
-            }
-            Stmt::Do(statement) => {
-                if !statement.statements.is_empty() {
-                    add_finalizers(&mut statement.statements, finalizers);
-                }
-            }
-            Stmt::If(statement) => add_finalizers_to_if_statement(statement, finalizers),
-            _ => {}
-        }
-        i += 1;
-    }
-}
-
 /// `ts.FindAllReferences.Core.eachSymbolReferenceInFile(definition, …, searchContainer)`: the references to the
 /// definition's symbol inside `container`, besides the definition itself.
 ///
@@ -70,11 +34,6 @@ fn symbol_references_in(state: &mut TransformState<'_>, definition: P<Node>, con
         .into_iter()
         .filter(|&token| token != definition && is_ancestor_of(container, token))
         .collect()
-}
-
-/// `canSkipClone`: the symbol is not used in the initializer (besides its definition).
-fn can_skip_clone(state: &mut TransformState<'_>, initializer: P<Node>, id: P<Node>) -> bool {
-    symbol_references_in(state, id, initializer).is_empty()
 }
 
 fn is_function_like(node: P<Node>) -> bool {
@@ -100,6 +59,65 @@ fn symbol_of(state: &mut TransformState<'_>, id: P<Node>) -> P<Symbol> {
     state.checker.get_symbol_at_location_exported(id).expect("a declared variable has a symbol")
 }
 
+/// `transformLoopVariables`: declares the loop's variables. Closures need a fresh local for each iteration, so a
+/// temporary outside the `while` loop carries the value from one iteration to the next.
+fn transform_loop_variables(
+    state: &mut TransformState<'_>,
+    node: P<Node>,
+    initializer: P<Node>,
+    while_statements: &mut Vec<Stmt>,
+) -> Vec<Stmt> {
+    if is_var_declaration(initializer) {
+        state.add_diagnostic(errors::no_var(node));
+    }
+
+    struct LoopVariable {
+        id: P<Node>,
+        symbol: P<Symbol>,
+        carried_id: TemporaryIdentifier,
+        /// The initial value, when the initializer refers to the variable: those references must keep the initial
+        /// binding instead of observing later iterations.
+        copy_id: Option<TemporaryIdentifier>,
+    }
+    let mut loop_variables = Vec::new();
+    for id in get_declared_variables(initializer) {
+        if !is_id_write_or_async_read(state, node, id) {
+            continue;
+        }
+        let symbol = symbol_of(state, id);
+        let carried_id = temp_id(id.text());
+        let copy_id = (!symbol_references_in(state, id, initializer).is_empty())
+            .then(|| temp_id(format!("{}Copy", id.text())));
+        state.symbol_to_id_map.insert(symbol, copy_id.as_ref().unwrap_or(&carried_id).clone());
+        loop_variables.push(LoopVariable { id, symbol, carried_id, copy_id });
+    }
+
+    let mut statements = Vec::new();
+    for &declaration in initializer.as_variable_declaration_list().declarations.nodes() {
+        statements.extend(transform_variable_declaration(state, declaration));
+    }
+
+    let mut finalizers = Vec::new();
+    for LoopVariable { id, symbol, carried_id, copy_id } in loop_variables {
+        if let Some(copy_id) = copy_id {
+            // local _i = _iCopy
+            statements.push(create::local(carried_id.clone(), Some(copy_id.into())));
+        }
+
+        state.symbol_to_id_map.remove(&symbol);
+        let real_id = transform_identifier_defined(state, id);
+
+        // local i = _i
+        while_statements.push(create::local(as_any_identifier(real_id.clone()), Some(carried_id.clone().into())));
+
+        // _i = i
+        finalizers.push(create::assignment(carried_id.into(), AssignmentOperator::Assign, real_id));
+    }
+    state.loop_finalizers.insert(node, finalizers);
+
+    statements
+}
+
 /// `transformForStatementFallback`
 fn transform_for_statement_fallback(state: &mut TransformState<'_>, node: P<Node>) -> Vec<Stmt> {
     let for_statement = node.as_for_statement();
@@ -108,79 +126,13 @@ fn transform_for_statement_fallback(state: &mut TransformState<'_>, node: P<Node
 
     let mut result = Vec::new();
     let mut while_statements = Vec::new();
-    let mut finalizer_statements = Vec::new();
-
-    let declaration_list = initializer.filter(|i| i.kind() == Kind::VariableDeclarationList);
-    let variables = declaration_list.map(get_declared_variables).unwrap_or_default();
-    let mut has_write_or_async_read = FxHashSet::default();
-    let mut skip_clone = FxHashSet::default();
-
-    if let Some(declaration_list) = declaration_list {
-        for &id in &variables {
-            let symbol = symbol_of(state, id);
-            if is_id_write_or_async_read(state, node, id) {
-                has_write_or_async_read.insert(symbol);
-            }
-            if can_skip_clone(state, declaration_list, id) {
-                skip_clone.insert(symbol);
-            }
-        }
-    }
 
     if let Some(initializer) = initializer {
-        if let Some(declaration_list) = declaration_list {
-            if is_var_declaration(declaration_list) {
-                state.add_diagnostic(errors::no_var(node));
-            }
-
-            for &id in &variables {
-                let symbol = symbol_of(state, id);
-                if has_write_or_async_read.contains(&symbol) {
-                    let text = id.text();
-                    let temp =
-                        if skip_clone.contains(&symbol) { temp_id(text) } else { temp_id(format!("{text}Copy")) };
-                    state.symbol_to_id_map.insert(symbol, temp);
-                }
-            }
-
-            for &declaration in declaration_list.as_variable_declaration_list().declarations.nodes() {
-                result.extend(transform_variable_declaration(state, declaration));
-            }
-
-            for &id in &variables {
-                let symbol = symbol_of(state, id);
-                if has_write_or_async_read.contains(&symbol) {
-                    let temp = if skip_clone.contains(&symbol) {
-                        state.symbol_to_id_map.get(&symbol).cloned().expect("the loop variable's temporary was set")
-                    } else {
-                        let temp = temp_id(id.text());
-                        let copy_id =
-                            state.symbol_to_id_map.get(&symbol).cloned().expect("the loop variable's copy was set");
-
-                        // local _i = _iCopy
-                        result.push(create::local(temp.clone(), Some(Expr::TemporaryIdentifier(copy_id))));
-                        temp
-                    };
-                    state.symbol_to_id_map.remove(&symbol);
-                    let real_id = transform_identifier_defined(state, id);
-
-                    // local i = _i
-                    while_statements.push(create::local(
-                        as_any_identifier(real_id.clone()),
-                        Some(Expr::TemporaryIdentifier(temp.clone())),
-                    ));
-
-                    // _i = i
-                    finalizer_statements.push(create::assignment(
-                        Expr::TemporaryIdentifier(temp),
-                        AssignmentOperator::Assign,
-                        real_id,
-                    ));
-                }
-            }
+        result.extend(if initializer.kind() == Kind::VariableDeclarationList {
+            transform_loop_variables(state, node, initializer, &mut while_statements)
         } else {
-            result.extend(transform_expression_statement_inner(state, initializer));
-        }
+            transform_expression_statement_inner(state, initializer)
+        });
     }
 
     if let Some(incrementor) = incrementor {
@@ -240,12 +192,10 @@ fn transform_for_statement_fallback(state: &mut TransformState<'_>, node: P<Node
     crate::plugins::live::pop(state, inner);
     crate::plugins::live::pop(state, live);
 
-    if !while_statements.is_empty() && !finalizer_statements.is_empty() {
-        add_finalizers(&mut while_statements, &finalizer_statements);
-    }
-
-    if while_statements.last().is_none_or(|last| !last.is_final()) {
-        while_statements.extend(finalizer_statements);
+    if let Some(finalizers) = state.loop_finalizers.remove(&node)
+        && while_statements.last().is_none_or(|last| !last.is_final())
+    {
+        while_statements.extend(finalizers);
     }
 
     result.push(create::while_stmt(condition_exp, while_statements));
@@ -334,36 +284,39 @@ fn get_optimized_incrementor_step(
     }
 }
 
-/// `getOptimizedCondition`: the bound and comparison of `i < n` (or `n > i`, flipped).
+/// The bound of `i < n`, `n >= i` and the like.
+struct OptimizedCondition {
+    bound: P<Node>,
+    ascending: bool,
+    inclusive: bool,
+}
+
+/// `getOptimizedCondition`
 fn get_optimized_condition(
     state: &mut TransformState<'_>,
     condition: P<Node>,
     id_symbol: P<Symbol>,
-) -> Option<(P<Node>, Kind)> {
+) -> Option<OptimizedCondition> {
     let condition = skip_downwards(condition);
     if condition.kind() != Kind::BinaryExpression {
         return None;
     }
     let binary = condition.as_binary_expression();
+    let (is_less, inclusive) = match binary.operator_token.kind() {
+        Kind::LessThanToken => (true, false),
+        Kind::LessThanEqualsToken => (true, true),
+        Kind::GreaterThanToken => (false, false),
+        Kind::GreaterThanEqualsToken => (false, true),
+        _ => return None,
+    };
 
-    let mut bound = binary.right();
-    let mut operator = binary.operator_token.kind();
-    if !is_loop_variable(state, binary.left, id_symbol) {
-        if !is_loop_variable(state, binary.right(), id_symbol) {
-            return None;
-        }
-
-        bound = binary.left;
-        operator = match operator {
-            Kind::LessThanToken => Kind::GreaterThanToken,
-            Kind::LessThanEqualsToken => Kind::GreaterThanEqualsToken,
-            Kind::GreaterThanToken => Kind::LessThanToken,
-            Kind::GreaterThanEqualsToken => Kind::LessThanEqualsToken,
-            operator => operator,
-        };
+    if is_loop_variable(state, binary.left, id_symbol) {
+        Some(OptimizedCondition { bound: binary.right(), ascending: is_less, inclusive })
+    } else if is_loop_variable(state, binary.right(), id_symbol) {
+        Some(OptimizedCondition { bound: binary.left, ascending: !is_less, inclusive })
+    } else {
+        None
     }
-
-    Some((bound, operator))
 }
 
 /// `isMutatedInBody`
@@ -404,19 +357,9 @@ fn transform_for_statement_optimized(state: &mut TransformState<'_>, node: P<Nod
         return None;
     }
 
-    let (bound, operator) = get_optimized_condition(state, condition?, id_symbol)?;
-    match operator {
-        Kind::LessThanToken | Kind::LessThanEqualsToken => {
-            if increment.value < 0.0 {
-                return None;
-            }
-        }
-        Kind::GreaterThanToken | Kind::GreaterThanEqualsToken => {
-            if increment.value > 0.0 {
-                return None;
-            }
-        }
-        _ => return None,
+    let OptimizedCondition { bound, ascending, inclusive } = get_optimized_condition(state, condition?, id_symbol)?;
+    if ascending != (increment.value > 0.0) {
+        return None;
     }
 
     get_constant_integer(state, bound, false)?;
@@ -454,10 +397,8 @@ fn transform_for_statement_optimized(state: &mut TransformState<'_>, node: P<Nod
     let statements = transform_body(state, statement);
     crate::plugins::live::pop(state, live);
 
-    if operator == Kind::LessThanToken {
-        end = offset(end, -1.0);
-    } else if operator == Kind::GreaterThanToken {
-        end = offset(end, 1.0);
+    if !inclusive {
+        end = offset(end, if ascending { -1.0 } else { 1.0 });
     }
 
     Some(vec![create::numeric_for(id, start, end, Some(step), statements)])

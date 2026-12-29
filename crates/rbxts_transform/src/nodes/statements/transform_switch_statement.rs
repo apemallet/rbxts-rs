@@ -342,9 +342,8 @@ fn transform_switch_statement_inner(state: &mut TransformState<'_>, node: P<Node
 
             can_fall_through_to = can_fall_through_from;
 
-            if can_fall_through_from {
-                is_fall_through_flag_needed = true;
-            }
+            // the flag is only written when a following case clause can read it; falling into `default` needs none
+            is_fall_through_flag_needed |= can_fall_through_from && should_update_fall_through_flag;
         } else {
             let clause_live = crate::plugins::live::push(state, || LiveFrame::block(&statements));
             statements.extend(transform_statement_list(state, Some(case_clause_node), case_clause_node.statements()));
@@ -388,8 +387,8 @@ pub(crate) fn needs_fallthrough_flag(switch: P<Node>) -> bool {
                 || later.iter().enumerate().any(|(i, &clause)| i + 1 < later.len() && clause_can_fall_through(clause))
         }
         _ => clauses
-            .iter()
-            .take_while(|clause| clause.kind() == Kind::CaseClause)
-            .any(|&clause| clause_can_fall_through(clause)),
+            .windows(2)
+            .take_while(|pair| pair[1].kind() == Kind::CaseClause)
+            .any(|pair| clause_can_fall_through(pair[0])),
     }
 }

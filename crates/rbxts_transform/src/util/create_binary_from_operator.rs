@@ -8,7 +8,7 @@ use tsrs_core::P;
 
 use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
-use crate::util::ensure_transform_order::ensure_transform_order;
+use crate::util::ensure_transform_order::transform_arguments;
 use crate::util::evaluation::effects::{effects_commute, get_effects, is_late_read};
 use crate::util::traversal::skip_downwards;
 use crate::util::types::{is_definitely_type, is_string_type};
@@ -174,7 +174,7 @@ pub fn create_bitwise_from_operands(
         flattened.push(left);
         flattened.push(right);
     }
-    let expressions = ensure_transform_order(state, prereqs, &flattened);
+    let expressions = transform_arguments(state, prereqs, &flattened);
     create_bitwise_call(operator_kind, expressions)
 }
 
@@ -218,6 +218,11 @@ fn binary_of_assignment(operator: AssignmentOperator) -> BinaryOperator {
         .expect("a compound assignment operator has a binary form")
 }
 
+/// `compoundValue`: `readable op value`.
+fn compound_value(readable: Expr, operator: AssignmentOperator, value: Expr) -> Expr {
+    create::binary(readable, binary_of_assignment(operator), value)
+}
+
 /// `createAssignmentStatement`. `readable_is_writable` stands for TypeScript's `readable === writable`.
 pub fn create_assignment_statement(
     writable: Expr,
@@ -229,15 +234,20 @@ pub fn create_assignment_statement(
     if readable_is_writable {
         create::assignment(writable, operator, value)
     } else {
-        create::assignment(
-            writable,
-            AssignmentOperator::Assign,
-            create::binary(readable, binary_of_assignment(operator), value),
-        )
+        create::assignment(writable, AssignmentOperator::Assign, compound_value(readable, operator, value))
     }
 }
 
-/// `createAssignmentExpression`: the assignment as a prerequisite; the value is the target.
+/// `assignMemberResult`: `local _result = value; writable = _result`. Reading a member again can invoke `__index` or
+/// observe a change made by `__newindex`.
+fn assign_member_result(prereqs: &mut Prereqs, writable: Expr, value: Expr) -> Expr {
+    let result = prereqs.push_to_var(value, "result");
+    prereqs.push(create::assignment(writable, AssignmentOperator::Assign, result.clone()));
+    result
+}
+
+/// `createAssignmentExpression`: the assignment as a prerequisite; the value is the target, or for a compound
+/// assignment to a member the assigned value.
 pub fn create_assignment_expression(
     prereqs: &mut Prereqs,
     writable: Expr,
@@ -247,6 +257,9 @@ pub fn create_assignment_expression(
 ) -> Expr {
     let readable_is_writable = readable.is_none();
     let readable = readable.unwrap_or_else(|| writable.clone());
+    if operator != AssignmentOperator::Assign && !writable.is_any_identifier() {
+        return assign_member_result(prereqs, writable, compound_value(readable, operator, value));
+    }
     prereqs.push(create_assignment_statement(writable.clone(), operator, value, readable, readable_is_writable));
     writable
 }
@@ -280,7 +293,11 @@ pub fn create_compound_assignment_expression(
     value_type: P<Type>,
 ) -> Expr {
     let right = create_binary_from_operator(state, prereqs, readable, writable_type, operator, value, value_type);
-    create_assignment_expression(prereqs, writable, AssignmentOperator::Assign, right, None)
+    if writable.is_any_identifier() {
+        create_assignment_expression(prereqs, writable, AssignmentOperator::Assign, right, None)
+    } else {
+        assign_member_result(prereqs, writable, right)
+    }
 }
 
 /// `getAssignableValue`: `..=` needs a string on the right.

@@ -21,10 +21,10 @@ use crate::util::evaluation::effects::{
 use crate::util::evaluation::plan::EvaluationOperand;
 use crate::util::get_constant_value_literal::get_constant_value_literal;
 use crate::util::get_literal_number_value::get_literal_number_value;
-use crate::util::offset::offset;
 use crate::util::traversal::skip_upwards;
 use crate::util::types::{is_definitely_type, is_lua_tuple_type, is_mixed_string_type, is_string_type};
 use crate::util::validate_not_any::validate_not_any_type;
+use crate::util::wrap_return_if_lua_tuple::{get_tuple_call, is_tuple_call};
 use rbxts_plugin::AccessPosition;
 
 /// `transformElementAccessExpressionInner`: `expression[argument]` once the receiver is transformed.
@@ -73,23 +73,9 @@ pub fn transform_element_access_expression_inner(
         &(if is_late_read(&expression) { get_effects(&index) } else { Effects::none() }),
     );
     if !effects_commute(&get_effects(&expression), &later) {
-        // wrapReturnIfLuaTuple does not wrap this, but now it needs to be
-        if is_lua_tuple_type(state, receiver_type) {
-            expression = create::array(vec![expression]);
-        }
         expression = prereqs.push_to_var(expression, "exp");
     }
     prereqs.push_list(index_prereqs.statements);
-
-    // LuaTuple<T> checks
-    if expression.is_call() && is_lua_tuple_type(state, receiver_type) {
-        // wrap in select() if it isn't the first value
-        if get_literal_number_value(&index).is_none_or(|v| v != 0.0) || !matches!(index, Expr::Number(_)) {
-            expression = create::call(globals::select(), vec![offset(index, 1.0), expression]);
-        }
-        // parentheses to trim off the rest of the values
-        return create::paren(expression);
-    }
 
     let delete = skip_upwards(node).parent().is_some_and(|p| p.kind() == Kind::DeleteExpression);
     // rbxts-rs: a plugin's `property_key` for a string literal key (docs/design.md §11.5)
@@ -114,6 +100,22 @@ pub fn transform_element_access_expression_inner(
             Expr::Nil,
         ));
         return Expr::None;
+    }
+
+    // select counts negative positions from the end and throws for zero
+    if is_tuple_call(&expression)
+        && let Some(position) = get_literal_number_value(&index)
+        && position.fract() == 0.0
+        && (0.0..f64::from(i32::MAX)).contains(&position)
+        && is_lua_tuple_type(state, receiver_type)
+    {
+        let call = get_tuple_call(expression).expect("a tuple call");
+        // parentheses trim off the rest of the values
+        return create::paren(if position == 0.0 {
+            call
+        } else {
+            create::call(globals::select(), vec![create::number(position + 1.0), call])
+        });
     }
 
     let index = add_one_if_array_type(state, receiver_type, index);

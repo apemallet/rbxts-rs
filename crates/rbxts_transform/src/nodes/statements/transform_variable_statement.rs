@@ -23,7 +23,6 @@ use crate::util::check_variable_hoist::check_variable_hoist;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::evaluation::facts::{copy_value_facts, get_call_effects, is_constant_reference};
 use crate::util::symbols::{is_symbol_mutable, validate_identifier};
-use crate::util::types::is_lua_tuple_type;
 use crate::util::validate_not_any::validate_not_any_type;
 use crate::util::wrap_expression_statement::wrap_expression_statement;
 
@@ -72,8 +71,8 @@ pub fn transform_variable(
     left
 }
 
-/// `transformOptimizedArrayBindingPattern`: `local a, b = rhs`, for a call returning a LuaTuple (`rhs` is one
-/// expression) or an array literal (`rhs` is its members).
+/// `transformOptimizedArrayBindingPattern`: `local a, b = rhs`, for an array's members or a call that returns a
+/// `LuaTuple`.
 fn transform_optimized_array_binding_pattern(
     state: &mut TransformState<'_>,
     binding_pattern: P<Node>,
@@ -177,18 +176,8 @@ pub fn transform_variable_declaration(state: &mut TransformState<'_>, node: P<No
             return statements;
         }
 
-        let initializer = initializer.expect("a destructuring declaration has an initializer");
         if name.kind() == Kind::ArrayBindingPattern {
-            if value.is_call()
-                && {
-                    let t = state.get_type(initializer);
-                    is_lua_tuple_type(state, t)
-                }
-                && !array_binding_pattern_contains_hoists(state, name)
-                && !array_like_expression_contains_spread(name)
-            {
-                statements.extend(transform_optimized_array_binding_pattern(state, name, vec![value]));
-            } else if matches!(&value, Expr::Array(members) if !members.is_empty())
+            if matches!(&value, Expr::Array(members) if !members.is_empty())
                 // we can't localize multiple variables at the same time if any of them are hoisted
                 && !array_binding_pattern_contains_hoists(state, name)
                 && !array_like_expression_contains_spread(name)

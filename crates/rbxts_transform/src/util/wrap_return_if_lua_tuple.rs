@@ -1,63 +1,79 @@
-//! `util/wrapReturnIfLuaTuple.ts`
+//! `util/wrapReturnIfLuaTuple.ts`: calls that return several values, as `LuaTuple`.
 
 use rbxts_luau::{Expr, create};
-use tsrs_ast::{Kind, Node};
+use tsrs_ast::Node;
+use tsrs_checker::{SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
 
 use crate::classes::transform_state::TransformState;
-use crate::util::array_binding_pattern_contains_hoists::{
-    array_binding_pattern_contains_hoists, array_like_expression_contains_spread,
-};
-use crate::util::traversal::skip_upwards;
+use crate::util::symbols::is_used_as_statement;
 use crate::util::types::is_lua_tuple_type;
 
-fn should_wrap_lua_tuple(state: &mut TransformState<'_>, node: P<Node>, exp: &Expr) -> bool {
-    if !exp.is_call() {
-        return true;
-    }
-
-    let child = skip_upwards(node);
-    let Some(parent) = child.parent() else { return true };
-    let call_is_optional = node.question_dot_token().is_some();
-
-    match parent.kind() {
-        // `foo();`
-        Kind::ExpressionStatement => false,
-        // part of a for statement's header, except its condition
-        Kind::ForStatement if parent.as_for_statement().condition != Some(child) => false,
-        // `const [a] = foo()`
-        Kind::VariableDeclaration => {
-            let name = parent.name().expect("a variable declaration has a name");
-            !(name.kind() == Kind::ArrayBindingPattern
-                && !array_binding_pattern_contains_hoists(state, name)
-                && !array_like_expression_contains_spread(name)
-                && !call_is_optional)
-        }
-        // `[a] = foo()`
-        Kind::BinaryExpression
-            if tsrs_ast::is_assignment_expression(parent, false)
-                && parent.as_binary_expression().left.kind() == Kind::ArrayLiteralExpression
-                && !array_like_expression_contains_spread(parent.as_binary_expression().left)
-                && !call_is_optional =>
-        {
-            false
-        }
-        // `foo()[n]`
-        Kind::ElementAccessExpression if parent.question_dot_token().is_none() => false,
-        // `return foo()`
-        Kind::ReturnStatement => false,
-        // `void foo()`
-        Kind::VoidExpression => false,
-        _ => true,
-    }
+fn is_mixed_tuple_union(state: &mut TransformState<'_>, t: P<Type>) -> bool {
+    t.flags().intersects(TypeFlags::Union) && t.types().iter().any(|&part| is_lua_tuple_type(state, part))
 }
 
-/// `wrapReturnIfLuaTuple`: a call returning a `LuaTuple` used as a value is wrapped in `{ … }`.
+/// The type the call's own signature returns.
+fn get_call_return_type(state: &mut TransformState<'_>, node: P<Node>) -> P<Type> {
+    let signature = state.checker.get_resolved_signature_exported(node);
+    let return_type = state.checker.get_return_type_of_signature_exported(signature);
+    let return_type = state.checker.get_non_optional_type(return_type);
+
+    // an optional receiver can skip the call without changing the callee's return convention
+    if tsrs_ast::is_optional_chain(node) && is_mixed_tuple_union(state, return_type) {
+        let callee_type = state.get_type(node.expression().expect("a call has a callee"));
+        let callee_type = state.checker.get_non_nullable_type(callee_type);
+        for &target in state.checker.get_signatures_of_type_exported(callee_type, SignatureKind::Call) {
+            if target.declaration() == signature.declaration() {
+                let target_type = state.checker.get_return_type_of_signature_exported(target);
+                if is_lua_tuple_type(state, target_type) {
+                    return target_type;
+                }
+                break;
+            }
+        }
+    }
+    return_type
+}
+
+/// `wrapReturnIfLuaTuple`: a call that returns a `LuaTuple` becomes `{ call }`. What reads it (a destructuring, a
+/// `return`, a statement) takes the call back out with [`get_tuple_call`], so no table is made there.
 pub fn wrap_return_if_lua_tuple(state: &mut TransformState<'_>, node: P<Node>, exp: Expr) -> Expr {
-    let t = state.get_type(node);
-    let non_nullable = state.checker.get_non_nullable_type(t);
-    if is_lua_tuple_type(state, non_nullable) && should_wrap_lua_tuple(state, node, &exp) {
-        return create::array(vec![exp]);
+    if exp.is_call() {
+        let return_type = get_call_return_type(state, node);
+        if is_lua_tuple_type(state, return_type) {
+            return create::array(vec![exp]);
+        }
     }
     exp
+}
+
+/// [`wrap_return_if_lua_tuple`] for what a macro expanded to.
+pub fn wrap_macro_return_if_lua_tuple(state: &mut TransformState<'_>, node: P<Node>, exp: Expr) -> Expr {
+    if exp.is_call() {
+        let return_type = get_call_return_type(state, node);
+        if is_lua_tuple_type(state, return_type) {
+            return create::array(vec![exp]);
+        }
+        // a missing `table.remove` result must still supply a single nil
+        if is_mixed_tuple_union(state, return_type) && !is_used_as_statement(node) {
+            return create::paren(exp);
+        }
+    }
+    exp
+}
+
+/// The value is `{ call }`.
+pub fn is_tuple_call(value: &Expr) -> bool {
+    matches!(value, Expr::Array(members) if matches!(members.as_slice(), [member] if member.is_call()))
+}
+
+/// `getTupleCall`: the call in `{ call }`, or the value as it was.
+pub fn get_tuple_call(value: Expr) -> Result<Expr, Expr> {
+    match value {
+        Expr::Array(mut members) if members.len() == 1 && members[0].is_call() => {
+            Ok(members.pop().expect("one member"))
+        }
+        value => Err(value),
+    }
 }

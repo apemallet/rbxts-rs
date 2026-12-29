@@ -4,6 +4,7 @@
 use rbxts_luau::{AssignmentOperator, Expr, MapField, create};
 
 use crate::classes::prereqs::Prereqs;
+use crate::util::evaluation::effects::{effects_commute, get_effects, is_late_read};
 
 /// `Pointer<T>`: a named table value. A map pointer's value is an [`Expr::Map`] or an identifier, an array pointer's
 /// an [`Expr::Array`] or an identifier; class pointers start as an identifier.
@@ -32,7 +33,19 @@ pub fn create_array_pointer(name: &str) -> ArrayPointer {
 }
 
 /// `assignToMapPointer`: a field of the inline map, or `ptr[left] = right` once the map is a temporary.
-pub fn assign_to_map_pointer(prereqs: &mut Prereqs, ptr: &mut Pointer, left: Expr, right: Expr) {
+pub fn assign_to_map_pointer(prereqs: &mut Prereqs, ptr: &mut Pointer, mut left: Expr, right: Expr) {
+    // SETTABLE can read a local key from its register after evaluating the value
+    if is_late_read(&left) {
+        let key_effects = get_effects(&left);
+        if !effects_commute(&key_effects, &get_effects(&right)) {
+            // earlier fields may change the key before this capture
+            if matches!(ptr.value, Expr::Map(_)) && !effects_commute(&key_effects, &get_effects(&ptr.value)) {
+                disable_map_inline(prereqs, ptr);
+            }
+            left = prereqs.push_to_var(left, "key");
+        }
+    }
+
     if let Expr::Map(fields) = &mut ptr.value {
         fields.push(MapField { index: left, value: right });
     } else {

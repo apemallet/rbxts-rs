@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 use rbxts_luau::{BinaryOperator, ElseBody, Expr, InterpolatedStringPart, Stmt, TableField};
 
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
+use crate::util::get_literal_number_value::get_literal_number_value;
 use crate::util::offset::offset;
 
 fn take(e: &mut Expr) -> Expr {
@@ -19,6 +20,17 @@ pub fn substitute_expr(node: &mut Expr, replacements: &FxHashMap<u32, Expr>) {
         *node = replacement.clone();
         return;
     }
+    // recover one-based index folding only for replaced operands, leaving arithmetic in binding defaults intact
+    if let Expr::Binary(n) = node
+        && n.operator == BinaryOperator::Add
+        && matches!(&n.left, Expr::TemporaryIdentifier(t) if replacements.contains_key(&t.id))
+        && get_literal_number_value(&n.right) == Some(1.0)
+    {
+        substitute_expr(&mut n.left, replacements);
+        *node = offset(take(&mut n.left), 1.0);
+        return;
+    }
+
     match node {
         Expr::Identifier(_)
         | Expr::TemporaryIdentifier(_)
@@ -59,15 +71,6 @@ pub fn substitute_expr(node: &mut Expr, replacements: &FxHashMap<u32, Expr>) {
         Expr::Binary(n) => {
             substitute_expr(&mut n.left, replacements);
             substitute_expr(&mut n.right, replacements);
-            // recover arithmetic folding which was intentionally hidden behind references
-            if matches!(n.operator, BinaryOperator::Add | BinaryOperator::Sub)
-                && let Expr::Number(right) = &n.right
-            {
-                let sign = if n.operator == BinaryOperator::Sub { -1.0 } else { 1.0 };
-                let value = rbxts_luau::js_string_to_number(&right.value) * sign;
-                let left = take(&mut n.left);
-                *node = offset(left, value);
-            }
         }
         Expr::Unary(n) => substitute_expr(&mut n.expression, replacements),
         Expr::If(n) => {

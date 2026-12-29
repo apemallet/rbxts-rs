@@ -20,7 +20,7 @@ fn transform_catch_clause(state: &mut TransformState<'_>, node: P<Node>) -> Expr
 
     if let Some(variable_declaration) = clause.variable_declaration {
         let name = variable_declaration.name().expect("a catch variable has a name");
-        parameters.push(transform_binding_name(state, name, &mut statements));
+        parameters.push(transform_binding_name(state, name, &mut statements, None));
     }
 
     // rbxts-rs: `function(e)`, for plugins (`live_before_statement`)
@@ -154,7 +154,10 @@ fn transform_flow_control(
         } else {
             flow_control_cases.push(FlowControlCase {
                 condition: create_flow_control_condition(state, node, exit_type_id, "TRY_RETURN"),
-                statements: vec![create::return_stmt(create::call(globals::unpack(), vec![returns_id.clone()]))],
+                statements: vec![create::return_stmt(create::call(
+                    globals::unpack(),
+                    vec![returns_id.clone(), create::number(1.0), create::property(returns_id.clone(), "n")],
+                ))],
             });
         }
     }

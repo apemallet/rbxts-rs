@@ -8,7 +8,8 @@ use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
 use crate::macros::types::ConstructorMacro;
 use crate::nodes::expressions::transform_expression::transform_expression;
-use crate::util::ensure_transform_order::ensure_transform_order;
+use crate::util::ensure_transform_order::{ensure_transform_order, transform_arguments};
+use crate::util::pointer::{assign_to_map_pointer, create_map_pointer};
 
 fn wrap_weak(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node>, r#macro: ConstructorMacro) -> Expr {
     create::call(
@@ -20,7 +21,7 @@ fn wrap_weak(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node
 fn array_constructor(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node>) -> Expr {
     let arguments = node.arguments();
     if !arguments.is_empty() {
-        let args = ensure_transform_order(state, prereqs, arguments);
+        let args = transform_arguments(state, prereqs, arguments);
         return create::call(globals::table::create(), args);
     }
     create::array(Vec::new())
@@ -57,15 +58,15 @@ fn map_constructor(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: 
     };
     let transformed = transform_expression(state, prereqs, arg);
     match transformed {
-        Expr::Array(members) if members.iter().all(|m| matches!(m, Expr::Array(_))) => {
-            create::map(members.into_iter().map(|e| {
-                // the map constructor's typing gives every entry two members
-                let Expr::Array(entry) = e else { unreachable!() };
-                let mut entry = entry.into_iter();
-                let key = entry.next().expect("a map entry has a key");
-                let value = entry.next().expect("a map entry has a value");
-                (key, value)
-            }))
+        // a pair from a multiple-return call has one expression even though it produces two values
+        Expr::Array(members) if members.iter().all(|m| matches!(m, Expr::Array(pair) if pair.len() == 2)) => {
+            let mut ptr = create_map_pointer("map");
+            for pair in members {
+                let Expr::Array(pair) = pair else { unreachable!() };
+                let [key, value] = <[Expr; 2]>::try_from(pair).expect("a pair");
+                assign_to_map_pointer(prereqs, &mut ptr, key, value);
+            }
+            ptr.value
         }
         transformed => {
             let id = prereqs.push_to_var(create::map([]), "map");

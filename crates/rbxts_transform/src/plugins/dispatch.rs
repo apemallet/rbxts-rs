@@ -380,7 +380,8 @@ fn chain_site(
             let receiver = access.as_property_access_expression().expression;
             (CallShape::Property { access, name }, access, Some(access), Some(receiver), Some(name))
         }
-        ChainItemKind::ElementCall { expression: access, argument_expression, .. } => {
+        ChainItemKind::ElementCall { expression: access, .. } => {
+            let argument_expression = access.as_element_access_expression().argument_expression;
             let receiver = access.as_element_access_expression().expression;
             let key = literal_key(argument_expression);
             let shape = CallShape::Element { access, argument: argument_expression };

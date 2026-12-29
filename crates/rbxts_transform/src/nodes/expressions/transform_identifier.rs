@@ -81,7 +81,14 @@ fn check_identifier_hoist(state: &mut TransformState<'_>, node: P<Node>, symbol:
     }
 
     let Some(declaration_statement) = get_ancestor(declaration, tsrs_ast::is_statement) else { return };
-    if matches!(declaration_statement.kind(), Kind::ForStatement | Kind::ForOfStatement | Kind::TryStatement) {
+    if matches!(declaration_statement.kind(), Kind::ForStatement | Kind::TryStatement) {
+        return;
+    }
+    if declaration_statement.kind() == Kind::ForOfStatement {
+        // a default can create a closure over a binding that has not been initialized yet
+        if is_ancestor_of(declaration_statement.as_for_in_or_of_statement().initializer, node) {
+            state.is_hoisted.insert(symbol, true);
+        }
         return;
     }
 
