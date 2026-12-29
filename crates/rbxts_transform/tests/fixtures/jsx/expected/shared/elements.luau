@@ -23,17 +23,15 @@ local function Button(buttonProps)
 end
 local function List()
 	-- children arrays from map, keyed
-	local _arg0 = function(item, i)
-		return React.createElement("textlabel", {
+	-- ▼ ReadonlyArray.map ▼
+	local _newValue = table.create(#items)
+	for _k, item in items do
+		local i = _k - 1
+		_newValue[_k] = React.createElement("textlabel", {
 			Key = item,
 			Text = item,
 			LayoutOrder = i,
 		})
-	end
-	-- ▼ ReadonlyArray.map ▼
-	local _newValue = table.create(#items)
-	for _k, _v in items do
-		_newValue[_k] = _arg0(_v, _k - 1, items)
 	end
 	-- ▲ ReadonlyArray.map ▲
 	return React.createElement("frame", nil, _newValue)
@@ -183,16 +181,13 @@ local spreadChild = React.createElement("frame", nil, unpack(elements))
 local _exp = React.createElement("textlabel", {
 	Text = "before",
 })
-local _arg0 = function(item)
-	return React.createElement("textlabel", {
+-- ▼ ReadonlyArray.map ▼
+local _newValue = table.create(#items)
+for _k, item in items do
+	_newValue[_k] = React.createElement("textlabel", {
 		Key = item,
 		Text = item,
 	})
-end
--- ▼ ReadonlyArray.map ▼
-local _newValue = table.create(#items)
-for _k, _v in items do
-	_newValue[_k] = _arg0(_v, _k - 1, items)
 end
 -- ▲ ReadonlyArray.map ▲
 local mixedChildren = (React.createElement("frame", nil, _exp, _newValue, unpack(elements)))
@@ -216,10 +211,9 @@ local emptyFragment = React.createElement(React.Fragment)
 local fragment = (React.createElement(React.Fragment, nil, React.createElement("frame"), React.createElement("textlabel", {
 	Text = "two",
 })))
-local _exp_3 = React.Fragment
 local _original_4 = counter
 counter += 1
-local fragmentPrereqs = (React.createElement(_exp_3, nil, React.createElement("frame", {
+local fragmentPrereqs = (React.createElement(React.Fragment, nil, React.createElement("frame", {
 	LayoutOrder = _original_4,
 })))
 local keyedFragment = (React.createElement(React.Fragment, {

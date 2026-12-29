@@ -295,6 +295,8 @@ pub struct PluginFileState {
     pub frames: Vec<HookFrame>,
     /// The Luau blocks being built, innermost last, for `live_before_statement` (`super::live`).
     pub(crate) live: Vec<super::live::LiveFrame>,
+    /// How often `live_before_statement` was asked: a callback in which it was stays a function of its own.
+    pub(crate) live_asked: usize,
     /// `live_before_statement`: the declarations hoisted ahead of a statement or `case` clause, foreseen.
     pub(crate) live_hoists: FxHashMap<P<Node>, u32>,
     /// `live_before_statement`: whether the main chunk gets `local exports`, foreseen.

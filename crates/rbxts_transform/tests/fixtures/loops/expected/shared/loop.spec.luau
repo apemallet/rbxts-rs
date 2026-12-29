@@ -41,13 +41,10 @@ return function()
 				_i = i
 			end
 		end
-		local _arg0 = function(callback)
-			return callback()
-		end
 		-- ▼ ReadonlyArray.map ▼
 		local _newValue = table.create(#callbacks)
-		for _k, _v in callbacks do
-			_newValue[_k] = _arg0(_v, _k - 1, callbacks)
+		for _k, callback in callbacks do
+			_newValue[_k] = callback()
 		end
 		-- ▲ ReadonlyArray.map ▲
 		expect(table.concat(_newValue, ",")).to.equal("0,1,2")
@@ -145,13 +142,10 @@ return function()
 				_i = i
 			end
 		end
-		local _arg0 = function(read)
-			return read()
-		end
 		-- ▼ ReadonlyArray.map ▼
 		local _newValue = table.create(#values)
-		for _k, _v in values do
-			_newValue[_k] = _arg0(_v, _k - 1, values)
+		for _k, read in values do
+			_newValue[_k] = read()
 		end
 		-- ▲ ReadonlyArray.map ▲
 		expect(table.concat(_newValue, ",")).to.equal("0,1,2,3")
@@ -184,23 +178,17 @@ return function()
 				_i = i
 			end
 		end
-		local _arg0 = function(read)
-			return read()
-		end
 		-- ▼ ReadonlyArray.map ▼
 		local _newValue = table.create(#initial)
-		for _k, _v in initial do
-			_newValue[_k] = _arg0(_v, _k - 1, initial)
+		for _k, read in initial do
+			_newValue[_k] = read()
 		end
 		-- ▲ ReadonlyArray.map ▲
 		expect(table.concat(_newValue, ",")).to.equal("0,0,0")
-		local _arg0_1 = function(read)
-			return read()
-		end
 		-- ▼ ReadonlyArray.map ▼
 		local _newValue_1 = table.create(#iterations)
-		for _k, _v in iterations do
-			_newValue_1[_k] = _arg0_1(_v, _k - 1, iterations)
+		for _k, read in iterations do
+			_newValue_1[_k] = read()
 		end
 		-- ▲ ReadonlyArray.map ▲
 		expect(table.concat(_newValue_1, ",")).to.equal("0,1,2")
@@ -323,13 +311,10 @@ return function()
 			table.insert(slots, slot)
 		end
 		expect(table.concat(slots, ",")).to.equal("0,1,3,4,5,6,7,8,9")
-		local _arg0 = function(read)
-			return read()
-		end
 		-- ▼ ReadonlyArray.map ▼
 		local _newValue = table.create(#callbacks)
-		for _k, _v in callbacks do
-			_newValue[_k] = _arg0(_v, _k - 1, callbacks)
+		for _k, read in callbacks do
+			_newValue[_k] = read()
 		end
 		-- ▲ ReadonlyArray.map ▲
 		expect(table.concat(_newValue, ",")).to.equal("0,1,2,3,4,5,6,7,8,9")

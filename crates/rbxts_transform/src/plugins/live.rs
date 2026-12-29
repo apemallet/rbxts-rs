@@ -156,6 +156,7 @@ pub(crate) fn end_statement(state: &mut TransformState<'_>, mark: Mark, statemen
 /// The locals and registers live before the Luau of `statement` (the TS statement `insert_before_statement` places
 /// before), or `None` when no frame is lowering it.
 pub(crate) fn live_before(state: &mut TransformState<'_>, statement: P<Node>) -> Option<(u32, u32)> {
+    state.plugin_file.live_asked += 1;
     let frames = &state.plugin_file.live;
     let top = frames.iter().rposition(|f| f.statement == Some(statement))?;
     let bottom = frames[..=top].iter().rposition(|f| f.function).unwrap_or(0);

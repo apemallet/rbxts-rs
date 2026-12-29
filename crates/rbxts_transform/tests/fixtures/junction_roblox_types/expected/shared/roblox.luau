@@ -30,14 +30,11 @@ end
 local function nativeReceiver(values)
 	local part = Instance.new("Part")
 	local _self = part
-	local _arg0 = function()
-		part = Instance.new("Part")
-		return 7
-	end
 	-- ▼ ReadonlyArray.map ▼
 	local _newValue = table.create(#values)
 	for _k, _v in values do
-		_newValue[_k] = _arg0(_v, _k - 1, values)
+		part = Instance.new("Part")
+		_newValue[_k] = 7
 	end
 	-- ▲ ReadonlyArray.map ▲
 	_self:SetAttribute("value", _newValue[1])
