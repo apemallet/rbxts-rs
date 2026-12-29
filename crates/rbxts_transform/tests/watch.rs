@@ -1679,11 +1679,13 @@ fn hold(path: &Path) -> std::fs::File {
 }
 
 /// A path as a watcher reports it to the session: forward slashes.
+#[cfg(windows)]
 fn slashed(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
 /// The `.rbxts-tmp-` and `.rbxts-old-` files a commit leaves under `dir`.
+#[cfg(windows)]
 fn commit_leftovers(dir: &Path) -> Vec<String> {
     entries(dir).into_iter().filter(|e| e.contains(".rbxts-tmp-") || e.contains(".rbxts-old-")).collect()
 }
