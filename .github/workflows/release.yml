@@ -106,9 +106,25 @@ jobs:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release.outputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - run: cd dist && sha256sum rbxtsc-* | tee SHA256SUMS
+      - name: Make the npm package
+        run: |
+          for archive in dist/rbxtsc-*; do
+            system=$(basename "$archive" | sed -E 's/^rbxtsc-//; s/\.(zip|tar\.gz)$//')
+            mkdir -p "programs/$system" unpacked
+            case "$archive" in
+              *.zip) unzip -q "$archive" -d unpacked ;;
+              *) tar -xzf "$archive" -C unpacked ;;
+            esac
+            mv unpacked/rbxtsc* "programs/$system/"
+            rm -r unpacked
+          done
+          npm/pack.sh "${TAG#v}" programs dist
+      - run: cd dist && sha256sum rbxts* | tee SHA256SUMS
       - run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
