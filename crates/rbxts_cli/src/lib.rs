@@ -332,8 +332,7 @@ pub fn pretty_output() -> bool {
         if let Ok(force) = std::env::var("FORCE_COLOR") {
             return matches!(force.as_str(), "" | "1" | "2" | "3" | "true");
         }
-        if std::env::var("NO_COLOR").is_ok_and(|v| !v.is_empty()) || std::env::var("TERM").is_ok_and(|v| v == "dumb")
-        {
+        if std::env::var("NO_COLOR").is_ok_and(|v| !v.is_empty()) || std::env::var("TERM").is_ok_and(|v| v == "dumb") {
             return false;
         }
         std::io::stdout().is_terminal()

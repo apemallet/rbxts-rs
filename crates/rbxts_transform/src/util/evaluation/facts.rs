@@ -76,4 +76,3 @@ pub fn mark_binding(identifier: &mut Expr, symbol: P<Symbol>, key: BindingKey) {
         facts.set_constant(list.flags().intersects(NodeFlags::Const));
     }
 }
-

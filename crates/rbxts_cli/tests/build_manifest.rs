@@ -9,25 +9,37 @@ use build_manifest::workspace_dependencies;
 #[test]
 fn dependency_forms() {
     let cases: &[(&str, &str, &[&str])] = &[
-        ("plain", "[dependencies]\nrbxts_a.workspace = true\nrbxts_b = { workspace = true }\n", &["rbxts_a", "rbxts_b"]),
+        (
+            "plain",
+            "[dependencies]\nrbxts_a.workspace = true\nrbxts_b = { workspace = true }\n",
+            &["rbxts_a", "rbxts_b"],
+        ),
         ("a header with a comment", "[dependencies] # the compiler\nrbxts_a.workspace = true\n", &["rbxts_a"]),
         ("a header with spaces", "[ dependencies ]\nrbxts_a = { path = \"../a\" }\n", &["rbxts_a"]),
         ("a dotted table", "[dependencies.rbxts_a]\nworkspace = true\n", &["rbxts_a"]),
         ("a dotted table, spaced and quoted", "[ dependencies . \"rbxts_a\" ]\npath = \"x\"\n", &["rbxts_a"]),
         ("a renamed package", "[dependencies]\nfoo = { package = \"rbxts_a\", workspace = true }\n", &["rbxts_a"]),
-        ("a renamed package, package later", "[dependencies]\nfoo = { workspace = true, package = 'rbxts_a' }\n", &[
-            "rbxts_a",
-        ]),
-        ("a renamed package by dotted keys", "[dependencies]\nfoo.workspace = true\nfoo.package = \"rbxts_a\"\n", &[
-            "rbxts_a",
-        ]),
-        ("a renamed package in a dotted table", "[dependencies.foo]\npackage = \"rbxts_a\"\nworkspace = true\n", &[
-            "rbxts_a",
-        ]),
+        (
+            "a renamed package, package later",
+            "[dependencies]\nfoo = { workspace = true, package = 'rbxts_a' }\n",
+            &["rbxts_a"],
+        ),
+        (
+            "a renamed package by dotted keys",
+            "[dependencies]\nfoo.workspace = true\nfoo.package = \"rbxts_a\"\n",
+            &["rbxts_a"],
+        ),
+        (
+            "a renamed package in a dotted table",
+            "[dependencies.foo]\npackage = \"rbxts_a\"\nworkspace = true\n",
+            &["rbxts_a"],
+        ),
         ("a rename away from rbxts_", "[dependencies]\nrbxts_a = { package = \"other\" }\n", &[]),
-        ("quoted keys", "[dependencies]\n\"rbxts_a\" = { workspace = true }\n'rbxts_b'.workspace = true\n", &[
-            "rbxts_a", "rbxts_b",
-        ]),
+        (
+            "quoted keys",
+            "[dependencies]\n\"rbxts_a\" = { workspace = true }\n'rbxts_b'.workspace = true\n",
+            &["rbxts_a", "rbxts_b"],
+        ),
         ("a value with a comment", "[dependencies]\nrbxts_a = { workspace = true } # pinned\n", &["rbxts_a"]),
         ("build dependencies", "[build-dependencies]\nrbxts_a.workspace = true\n", &["rbxts_a"]),
         (

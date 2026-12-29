@@ -86,11 +86,14 @@ impl CompilerHost for CachingHost {
         } else {
             let stat = stamp::stat(&opts.file_name);
             if let Some(log) = &self.reads {
-                log.see(&opts.file_name, match stat {
-                    PathStat::Missing => Seen::NO_FILE | Seen::NO_DIR,
-                    PathStat::Dir => Seen::DIR,
-                    PathStat::File(_) => Seen::FILE,
-                });
+                log.see(
+                    &opts.file_name,
+                    match stat {
+                        PathStat::Missing => Seen::NO_FILE | Seen::NO_DIR,
+                        PathStat::Dir => Seen::DIR,
+                        PathStat::File(_) => Seen::FILE,
+                    },
+                );
             }
             stat.file()
         };

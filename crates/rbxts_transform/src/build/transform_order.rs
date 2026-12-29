@@ -59,12 +59,14 @@ pub fn transform_order(program: &Program) -> Vec<P<SourceFile>> {
         }
     }
     // `tryFindAmbientModule`: an ambient module by that name, which a non-relative name gives before its resolution
-    let ambient_module = |name: &str| (!tspath::is_external_module_name_relative(name)).then(|| ambient.get(name)).flatten();
+    let ambient_module =
+        |name: &str| (!tspath::is_external_module_name_relative(name)).then(|| ambient.get(name)).flatten();
     // `findBestPatternMatch`: the longest prefix wins, the first one on a tie
     let pattern_module = |name: &str| {
         let mut best: Option<(&str, usize)> = None;
         for &(pattern, prefix, suffix) in &patterns {
-            let matches = name.len() >= prefix.len() + suffix.len() && name.starts_with(prefix) && name.ends_with(suffix);
+            let matches =
+                name.len() >= prefix.len() + suffix.len() && name.starts_with(prefix) && name.ends_with(suffix);
             if matches && best.is_none_or(|(_, longest)| prefix.len() > longest) {
                 best = Some((pattern, prefix.len()));
             }
@@ -88,7 +90,9 @@ pub fn transform_order(program: &Program) -> Vec<P<SourceFile>> {
         let mut to_files: FxHashSet<&str> = FxHashSet::default();
         if let Some(resolutions) = resolved_modules.get(file.path()) {
             for (cache_key, resolved) in resolutions {
-                if augmentations.contains(cache_key.name()) && resolved.is_resolved() && ambient_module(cache_key.name()).is_none()
+                if augmentations.contains(cache_key.name())
+                    && resolved.is_resolved()
+                    && ambient_module(cache_key.name()).is_none()
                 {
                     augmenters.entry(key(resolved.resolved_file_name)).or_default().push(i);
                     to_files.insert(cache_key.name());

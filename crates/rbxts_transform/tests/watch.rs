@@ -29,8 +29,8 @@ use rbxts_plugin::{
     PluginInstance, RebuildPlan, SetupCx, StateOrigin,
 };
 use rbxts_project::{ProjectOptionLayer, STACK_SIZE};
-use rbxts_transform::build::parity::{self, ParityOptions, StepResult};
 use rbxts_test_plugins::scan;
+use rbxts_transform::build::parity::{self, ParityOptions, StepResult};
 use rbxts_transform::{BuildSession, BuildSummary, CompileOptions, PluginOptions};
 
 fn node_modules() -> Option<PathBuf> {
@@ -84,7 +84,13 @@ fn run_fixture_ignoring(
 }
 
 /// [`run_fixture`] with the script `<script>.script.json` over the fixture `fixture`.
-fn run_script(fixture: &str, script: &str, label: &str, plugins: &[&str], incremental: bool) -> Option<Vec<StepResult>> {
+fn run_script(
+    fixture: &str,
+    script: &str,
+    label: &str,
+    plugins: &[&str],
+    incremental: bool,
+) -> Option<Vec<StepResult>> {
     run_script_copying(fixture, script, label, plugins, incremental, COPY, plugins.is_empty())
 }
 
@@ -201,11 +207,15 @@ fn project_references_rebuild_as_clean_builds() {
     // a project that is not dirty is not built (roblox-ts's `ProjectBuild`); one that failed is built again
     assert_eq!(step(&results, "an edit in the root alone: both referenced projects are skipped").skipped, 2);
     assert_eq!(step(&results, "an edit in shared alone: common is skipped").skipped, 1);
-    assert_eq!(step(&results, "a root edit while common still fails: common is built again and reports its error").skipped, 0);
+    assert_eq!(
+        step(&results, "a root edit while common still fails: common is built again and reports its error").skipped,
+        0
+    );
     run_fixture_copying("references", "references-inc", &[], true, REFERENCES_COPY);
 }
 
-const MIDSOLUTION_COPY: &[&str] = &["src", "tsconfig.json", "base.json", "default.project.json", "package.json", "projects"];
+const MIDSOLUTION_COPY: &[&str] =
+    &["src", "tsconfig.json", "base.json", "default.project.json", "package.json", "projects"];
 
 /// Project references through a solution config in the middle of the graph (`midsolution.script.json`): a failure
 /// below it blocks everything above it, a project that is not dirty is skipped, and every step equals a clean build.
@@ -1346,7 +1356,8 @@ fn an_artifact_may_not_overwrite_an_output_reached_through_a_link() {
             session.build(&[]).0.fatal
         })
     };
-    let refused = |fatal: &[String]| fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build"));
+    let refused =
+        |fatal: &[String]| fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build"));
     // a fresh copy of `basic`, built
     let fresh = |name: &str| {
         let root = std::env::temp_dir().join(format!("rbxts-rs-watch-artifact-link-{name}-{}", std::process::id()));

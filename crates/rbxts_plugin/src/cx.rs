@@ -19,8 +19,8 @@ use tsrs_compiler::Program;
 use tsrs_core::{CompilerOptions, P};
 
 use crate::{
-    Abort, Arg, BinOp, CallSite, Callee, FileInfo, GlobMatcher, JsDocTag, LiveLocals, LocalCounts, LuauExpr,
-    LuauIdent, LuauStmt, ObjectEdits, PResult, PluginDiagnostic, Utf16Pos,
+    Abort, Arg, BinOp, CallSite, Callee, FileInfo, GlobMatcher, JsDocTag, LiveLocals, LocalCounts, LuauExpr, LuauIdent,
+    LuauStmt, ObjectEdits, PResult, PluginDiagnostic, Utf16Pos,
 };
 
 /// A backend primitive failed after recording an error diagnostic (a nested node failed to compile, or a
@@ -115,12 +115,7 @@ pub trait CxBackend {
     /// compiled receiver or callee. For an eagerly offered call (after `?.` or after another call) the callee or
     /// receiver is already compiled. For an optional call it is the call inside the nil check, `callee(self?,
     /// args)`. `super.m()` is `super.m(self, args)` when `m` is a method.
-    fn compile_call(
-        &mut self,
-        call: &CallSite,
-        callee: Callee,
-        args: Vec<Arg>,
-    ) -> Result<LuauExpr, Aborted>;
+    fn compile_call(&mut self, call: &CallSite, callee: Callee, args: Vec<Arg>) -> Result<LuauExpr, Aborted>;
     /// [`CxBackend::compile_call`] with [`Arg::Deferred`] slots: `build(backend, index)` makes the value of
     /// `Arg::Deferred(index)` when the lowering reaches that slot, with the slot's own prereq scope (what it emits goes
     /// with that argument, ordered as an `Original` slot's prereqs are). The backend handed to `build` is the hook's,
@@ -143,11 +138,7 @@ pub trait CxBackend {
     /// Compiles an object literal node with edits; spreads, methods and computed keys are kept. Edits with deferred
     /// values (`ObjectEdits::replace_deferred`, `ObjectEdits::append_deferred`) need
     /// [`CxBackend::compile_object_literal_with`] (here they are an internal error naming the plugin).
-    fn compile_object_literal(
-        &mut self,
-        node: P<Node>,
-        edits: ObjectEdits,
-    ) -> Result<LuauExpr, Aborted>;
+    fn compile_object_literal(&mut self, node: P<Node>, edits: ObjectEdits) -> Result<LuauExpr, Aborted>;
     /// [`CxBackend::compile_object_literal`] with deferred values: `build(backend, index)` makes the value of each
     /// `ObjectEdits::replace_deferred` / `ObjectEdits::append_deferred` entry with that index when the lowering
     /// reaches its field, in the field's own prereq scope (what it emits goes with that field, ordered as the
@@ -163,16 +154,14 @@ pub trait CxBackend {
         build: &mut dyn FnMut(&mut dyn CxBackend, usize) -> Result<LuauExpr, Aborted>,
     ) -> Result<LuauExpr, Aborted> {
         let _ = (edits, build);
-        self.report(PluginDiagnostic::error(node, "compile_object_literal_with is not supported by this compiler backend"));
+        self.report(PluginDiagnostic::error(
+            node,
+            "compile_object_literal_with is not supported by this compiler backend",
+        ));
         Err(Aborted)
     }
     /// `left op right` on original operands, with roblox-ts's operator lowering (string `+` stays `..`).
-    fn compile_binary(
-        &mut self,
-        op: BinOp,
-        left: P<Node>,
-        right: P<Node>,
-    ) -> Result<LuauExpr, Aborted>;
+    fn compile_binary(&mut self, op: BinOp, left: P<Node>, right: P<Node>) -> Result<LuauExpr, Aborted>;
 
     // --- prereqs and placement ---
 
@@ -319,10 +308,7 @@ pub trait CxBackend {
     ///
     /// **Default:** the expression `TS.<object>.<member>`, with no `local TS` made for it.
     fn runtime_member(&mut self, object: &str, member: &str) -> LuauExpr {
-        rbxts_luau::create::property(
-            rbxts_luau::create::property(rbxts_luau::create::id("TS"), object),
-            member,
-        )
+        rbxts_luau::create::property(rbxts_luau::create::property(rbxts_luau::create::id("TS"), object), member)
     }
     /// Keeps an import alias declaration alive through import elision, though no remaining value use names it.
     fn mark_import_used(&mut self, alias_declaration: P<Node>);
@@ -500,12 +486,7 @@ pub trait CxBackend {
     /// - Refused in `classify_symbol` (the phase table): an internal error naming the plugin, and no matches.
     ///
     /// **Default:** `matcher.expand(root)`, recording nothing.
-    fn record_glob(
-        &mut self,
-        root: &Path,
-        pattern: &str,
-        matcher: Arc<dyn GlobMatcher>,
-    ) -> Vec<String> {
+    fn record_glob(&mut self, root: &Path, pattern: &str, matcher: Arc<dyn GlobMatcher>) -> Vec<String> {
         let _ = pattern;
         crate::glob::expand_unrecorded(root, &*matcher)
     }
@@ -578,11 +559,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Module resolution from a file ([`CxBackend::resolve_module`]).
-    pub fn resolve_module(
-        &self,
-        specifier: &str,
-        from: P<SourceFile>,
-    ) -> Option<ResolvedModuleInfo> {
+    pub fn resolve_module(&self, specifier: &str, from: P<SourceFile>) -> Option<ResolvedModuleInfo> {
         self.backend.resolve_module(specifier, from)
     }
 
@@ -615,12 +592,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The call with another callee or argument slots ([`CxBackend::compile_call`]).
-    pub fn compile_call(
-        &mut self,
-        call: &CallSite,
-        callee: Callee,
-        args: Vec<Arg>,
-    ) -> PResult<LuauExpr> {
+    pub fn compile_call(&mut self, call: &CallSite, callee: Callee, args: Vec<Arg>) -> PResult<LuauExpr> {
         self.backend.compile_call(call, callee, args).map_err(abort)
     }
 
@@ -642,14 +614,8 @@ impl<'a> Cx<'a> {
     }
 
     /// An object literal with edits ([`CxBackend::compile_object_literal`]).
-    pub fn compile_object_literal(
-        &mut self,
-        node: P<Node>,
-        edits: ObjectEdits,
-    ) -> PResult<LuauExpr> {
-        self.backend
-            .compile_object_literal(node, edits)
-            .map_err(abort)
+    pub fn compile_object_literal(&mut self, node: P<Node>, edits: ObjectEdits) -> PResult<LuauExpr> {
+        self.backend.compile_object_literal(node, edits).map_err(abort)
     }
 
     /// An object literal with edits whose deferred values (`ObjectEdits::replace_deferred`,
@@ -670,12 +636,7 @@ impl<'a> Cx<'a> {
     }
 
     /// A binary operation on original operands ([`CxBackend::compile_binary`]).
-    pub fn compile_binary(
-        &mut self,
-        op: BinOp,
-        left: P<Node>,
-        right: P<Node>,
-    ) -> PResult<LuauExpr> {
+    pub fn compile_binary(&mut self, op: BinOp, left: P<Node>, right: P<Node>) -> PResult<LuauExpr> {
         self.backend.compile_binary(op, left, right).map_err(abort)
     }
 
@@ -697,10 +658,7 @@ impl<'a> Cx<'a> {
     /// `end_capture` runs on every exit: when `f` returns `Err` the scope is closed and its statements are
     /// dropped, and when `f` panics the scope is closed before the panic continues, so the backend's scope stack
     /// stays balanced for the per-file panic handler.
-    pub fn capture<T>(
-        &mut self,
-        f: impl FnOnce(&mut Self) -> PResult<T>,
-    ) -> PResult<(T, Vec<LuauStmt>)> {
+    pub fn capture<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<(T, Vec<LuauStmt>)> {
         self.backend.begin_capture();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut *self)));
         let statements = self.backend.end_capture();
@@ -712,15 +670,13 @@ impl<'a> Cx<'a> {
 
     /// Statements before the current root statement ([`CxBackend::insert_before_root_statement`]).
     pub fn insert_before_root_statement(&mut self, stmts: impl IntoIterator<Item = LuauStmt>) {
-        self.backend
-            .insert_before_root_statement(stmts.into_iter().collect());
+        self.backend.insert_before_root_statement(stmts.into_iter().collect());
     }
 
     /// Statements before the nearest TS statement around the current node, as Flamework's `prereqList` places them
     /// ([`CxBackend::insert_before_statement`]).
     pub fn insert_before_statement(&mut self, stmts: impl IntoIterator<Item = LuauStmt>) {
-        self.backend
-            .insert_before_statement(stmts.into_iter().collect());
+        self.backend.insert_before_statement(stmts.into_iter().collect());
     }
 
     /// Statements after the file's imports ([`CxBackend::header`]).
@@ -860,11 +816,8 @@ impl<'a> Cx<'a> {
             effects_of_statements(&key_statements),
             &(if is_late_read(&receiver) { effects_of(&key) } else { crate::effects::Effects::none() }),
         );
-        let mut base = if effects_commute(&effects_of(&receiver), &later) {
-            receiver
-        } else {
-            self.push_to_var(receiver, "exp")
-        };
+        let mut base =
+            if effects_commute(&effects_of(&receiver), &later) { receiver } else { self.push_to_var(receiver, "exp") };
         for statement in key_statements {
             self.prereq(statement);
         }
@@ -960,8 +913,7 @@ impl<'a> Cx<'a> {
 
     /// Records a warning at `node`.
     pub fn warning(&mut self, node: P<Node>, message: impl Into<String>) {
-        self.backend
-            .report(PluginDiagnostic::warning(node, message));
+        self.backend.report(PluginDiagnostic::warning(node, message));
     }
 
     /// Records a diagnostic. Returns `Some(Abort)` when it is an error, for `if let Some(a) = cx.report(d)
@@ -983,14 +935,8 @@ impl<'a> Cx<'a> {
     /// Matches a glob under the absolute directory `root`, recorded as an input of this file: in watch, a change in
     /// the matches transforms the file again ([`CxBackend::record_glob`]). `pattern` names the glob: one pattern,
     /// one matcher.
-    pub fn record_glob(
-        &mut self,
-        root: impl AsRef<Path>,
-        pattern: &str,
-        matcher: impl GlobMatcher,
-    ) -> Vec<String> {
-        self.backend
-            .record_glob(root.as_ref(), pattern, Arc::new(matcher))
+    pub fn record_glob(&mut self, root: impl AsRef<Path>, pattern: &str, matcher: impl GlobMatcher) -> Vec<String> {
+        self.backend.record_glob(root.as_ref(), pattern, Arc::new(matcher))
     }
 }
 

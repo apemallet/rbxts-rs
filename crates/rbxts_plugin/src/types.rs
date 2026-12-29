@@ -44,10 +44,7 @@ pub struct Fatal {
 impl Fatal {
     /// A fatal error without a hint.
     pub fn new(message: impl Into<String>) -> Fatal {
-        Fatal {
-            message: message.into(),
-            hint: None,
-        }
+        Fatal { message: message.into(), hint: None }
     }
 
     /// Adds a hint line.

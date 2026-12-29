@@ -119,7 +119,7 @@ pub fn create_string_from_literal(node: P<Node>) -> String {
 /// newline (`[[` drops a newline right after it). A long bracket reads a backslash as itself.
 pub fn create_string_from_value(value: &str) -> rbxts_luau::Expr {
     let long_bracket = value.contains('\n') || (value.contains('"') && value.contains('\''));
-    let renders_as_itself = !value.contains(['\r', '\0'])
-        && if long_bracket { !value.starts_with('\n') } else { !value.contains('\\') };
+    let renders_as_itself =
+        !value.contains(['\r', '\0']) && if long_bracket { !value.starts_with('\n') } else { !value.contains('\\') };
     if renders_as_itself { rbxts_luau::create::string(value) } else { rbxts_plugin::text_literal(value) }
 }

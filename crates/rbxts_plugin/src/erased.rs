@@ -19,9 +19,9 @@ use tsrs_ast::{Diagnostic, Node, Symbol};
 use tsrs_core::P;
 
 use crate::{
-    AccessSite, AssignSite, CallSite, ChangeSet, CheckerInfo, Claim, ClassSite, Cx, Fatal,
-    FileIndex, FinishCx, Interest, KeyAnswer, LuauExpr, LuauStmt, PResult, Plugin, PluginDiagnostic,
-    PluginInfo, PluginInstance, RebuildPlan, SetupCx, SymbolRole, Tag,
+    AccessSite, AssignSite, CallSite, ChangeSet, CheckerInfo, Claim, ClassSite, Cx, Fatal, FileIndex, FinishCx,
+    Interest, KeyAnswer, LuauExpr, LuauStmt, PResult, Plugin, PluginDiagnostic, PluginInfo, PluginInstance,
+    RebuildPlan, SetupCx, SymbolRole, Tag,
 };
 
 /// A plugin's `Shared`, erased.
@@ -82,12 +82,7 @@ pub trait DynPlugin: Send + Sync {
     /// [`Plugin::setup`].
     fn setup(&self, cx: &mut SetupCx<'_>, state: &mut ErasedState) -> Result<ErasedShared, Fatal>;
     /// [`Plugin::rebuild_start`].
-    fn rebuild_start(
-        &self,
-        shared: &ErasedShared,
-        state: &ErasedState,
-        changes: &ChangeSet,
-    ) -> RebuildPlan;
+    fn rebuild_start(&self, shared: &ErasedShared, state: &ErasedState, changes: &ChangeSet) -> RebuildPlan;
     /// [`Plugin::forwards_checker_diagnostics`].
     fn forwards_checker_diagnostics(&self, shared: &ErasedShared) -> bool;
     /// [`Plugin::instance`].
@@ -117,12 +112,7 @@ pub trait DynInstance {
     /// [`PluginInstance::call`].
     fn call(&self, cx: &mut Cx<'_>, call: &CallSite, tag: Tag) -> PResult<Claim<LuauExpr>>;
     /// [`PluginInstance::property_key`].
-    fn property_key(
-        &self,
-        cx: &mut Cx<'_>,
-        access: &AccessSite,
-        tag: Tag,
-    ) -> PResult<Claim<String>>;
+    fn property_key(&self, cx: &mut Cx<'_>, access: &AccessSite, tag: Tag) -> PResult<Claim<String>>;
     /// [`PluginInstance::property_key_answer`].
     fn property_key_answer(&self, cx: &mut Cx<'_>, access: &AccessSite, tag: Tag) -> PResult<Claim<KeyAnswer>>;
     /// [`PluginInstance::assignment`].
@@ -136,11 +126,7 @@ pub trait DynInstance {
     /// [`PluginInstance::end_file`], with the part boxed.
     fn end_file(&self, cx: &mut Cx<'_>) -> PResult<ErasedPart>;
     /// [`PluginInstance::explain_checker_diagnostic`].
-    fn explain_checker_diagnostic(
-        &self,
-        cx: &mut Cx<'_>,
-        diagnostic: P<Diagnostic>,
-    ) -> Option<PluginDiagnostic>;
+    fn explain_checker_diagnostic(&self, cx: &mut Cx<'_>, diagnostic: P<Diagnostic>) -> Option<PluginDiagnostic>;
 }
 
 /// Erases a plugin for the compiler's plugin list.
@@ -153,16 +139,11 @@ struct ErasedPlugin<T>(T);
 struct ErasedInstance<I>(I);
 
 fn shared_of<T: Plugin>(plugin: &T, shared: &ErasedShared) -> Arc<T::Shared> {
-    Arc::clone(shared)
-        .downcast::<T::Shared>()
-        .unwrap_or_else(|_| mismatch(plugin, "shared state"))
+    Arc::clone(shared).downcast::<T::Shared>().unwrap_or_else(|_| mismatch(plugin, "shared state"))
 }
 
 fn mismatch<T: Plugin>(plugin: &T, what: &str) -> ! {
-    panic!(
-        "compiler bug: plugin `{}` was handed another plugin's {what}",
-        plugin.info().name
-    )
+    panic!("compiler bug: plugin `{}` was handed another plugin's {what}", plugin.info().name)
 }
 
 impl<T: Plugin> DynPlugin for ErasedPlugin<T> {
@@ -179,23 +160,14 @@ impl<T: Plugin> DynPlugin for ErasedPlugin<T> {
     }
 
     fn setup(&self, cx: &mut SetupCx<'_>, state: &mut ErasedState) -> Result<ErasedShared, Fatal> {
-        let state = state
-            .downcast_mut::<T::State>()
-            .unwrap_or_else(|| mismatch(&self.0, "state"));
+        let state = state.downcast_mut::<T::State>().unwrap_or_else(|| mismatch(&self.0, "state"));
         let shared: ErasedShared = self.0.setup(cx, state)?;
         Ok(shared)
     }
 
-    fn rebuild_start(
-        &self,
-        shared: &ErasedShared,
-        state: &ErasedState,
-        changes: &ChangeSet,
-    ) -> RebuildPlan {
+    fn rebuild_start(&self, shared: &ErasedShared, state: &ErasedState, changes: &ChangeSet) -> RebuildPlan {
         let shared = shared_of(&self.0, shared);
-        let state = state
-            .downcast_ref::<T::State>()
-            .unwrap_or_else(|| mismatch(&self.0, "state"));
+        let state = state.downcast_ref::<T::State>().unwrap_or_else(|| mismatch(&self.0, "state"));
         self.0.rebuild_start(&shared, state, changes)
     }
 
@@ -204,9 +176,7 @@ impl<T: Plugin> DynPlugin for ErasedPlugin<T> {
     }
 
     fn instance(&self, shared: &ErasedShared, checker: CheckerInfo) -> Box<dyn DynInstance> {
-        Box::new(ErasedInstance(
-            self.0.instance(shared_of(&self.0, shared), checker),
-        ))
+        Box::new(ErasedInstance(self.0.instance(shared_of(&self.0, shared), checker)))
     }
 
     fn finish(
@@ -217,26 +187,18 @@ impl<T: Plugin> DynPlugin for ErasedPlugin<T> {
         cx: &mut FinishCx<'_>,
     ) -> Result<(), Fatal> {
         let shared = shared_of(&self.0, shared);
-        let state = state
-            .downcast_mut::<T::State>()
-            .unwrap_or_else(|| mismatch(&self.0, "state"));
+        let state = state.downcast_mut::<T::State>().unwrap_or_else(|| mismatch(&self.0, "state"));
         let parts: Vec<(FileIndex, &T::FilePart)> = parts
             .iter()
             .map(|&(index, part)| {
-                (
-                    index,
-                    part.downcast_ref::<T::FilePart>()
-                        .unwrap_or_else(|| mismatch(&self.0, "file part")),
-                )
+                (index, part.downcast_ref::<T::FilePart>().unwrap_or_else(|| mismatch(&self.0, "file part")))
             })
             .collect();
         self.0.finish(&shared, state, &parts, cx)
     }
 
     fn encode_file_part(&self, part: &ErasedPart) -> Option<Vec<u8>> {
-        let part = part
-            .downcast_ref::<T::FilePart>()
-            .unwrap_or_else(|| mismatch(&self.0, "file part"));
+        let part = part.downcast_ref::<T::FilePart>().unwrap_or_else(|| mismatch(&self.0, "file part"));
         self.0.encode_file_part(part)
     }
 
@@ -263,12 +225,7 @@ impl<I: PluginInstance> DynInstance for ErasedInstance<I> {
         self.0.call(cx, call, tag)
     }
 
-    fn property_key(
-        &self,
-        cx: &mut Cx<'_>,
-        access: &AccessSite,
-        tag: Tag,
-    ) -> PResult<Claim<String>> {
+    fn property_key(&self, cx: &mut Cx<'_>, access: &AccessSite, tag: Tag) -> PResult<Claim<String>> {
         self.0.property_key(cx, access, tag)
     }
 
@@ -296,11 +253,7 @@ impl<I: PluginInstance> DynInstance for ErasedInstance<I> {
         Ok(Box::new(self.0.end_file(cx)?))
     }
 
-    fn explain_checker_diagnostic(
-        &self,
-        cx: &mut Cx<'_>,
-        diagnostic: P<Diagnostic>,
-    ) -> Option<PluginDiagnostic> {
+    fn explain_checker_diagnostic(&self, cx: &mut Cx<'_>, diagnostic: P<Diagnostic>) -> Option<PluginDiagnostic> {
         self.0.explain_checker_diagnostic(cx, diagnostic)
     }
 }

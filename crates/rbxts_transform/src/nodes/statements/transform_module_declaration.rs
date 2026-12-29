@@ -5,12 +5,12 @@ use rustc_hash::FxHashMap;
 use tsrs_ast::{Kind, Node, Symbol};
 use tsrs_core::P;
 
-use crate::classes::prereqs::{as_any_identifier, temp_id};
 use crate::classes::diagnostic_service::{OnceCache, ReportOnce};
+use crate::classes::prereqs::{as_any_identifier, temp_id};
 use crate::classes::transform_state::TransformState;
-use crate::plugins::live::LiveFrame;
 use crate::nodes::expressions::transform_identifier::transform_identifier_defined;
 use crate::nodes::transform_statement_list::{ExportInfo, transform_statement_list_with_exports};
+use crate::plugins::live::LiveFrame;
 use crate::shared::diagnostics::errors;
 use crate::util::has_multiple_definitions::has_multiple_definitions;
 use crate::util::symbols::{is_symbol_mutable, is_symbol_of_value, validate_identifier};

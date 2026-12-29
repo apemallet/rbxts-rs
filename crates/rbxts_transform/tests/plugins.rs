@@ -76,7 +76,11 @@ impl Project {
 
     /// A copy of the fixture `plugin_fixtures/<fixture>`.
     fn of(fixture: &str, label: &str) -> Option<Project> {
-        Project::copy_of(&fixture_dir_of(fixture), &["src", "tsconfig.json", "default.project.json", "package.json"], label)
+        Project::copy_of(
+            &fixture_dir_of(fixture),
+            &["src", "tsconfig.json", "default.project.json", "package.json"],
+            label,
+        )
     }
 
     /// A copy of the entries `names` of the fixture at `fixture`, with a `node_modules` junction.
@@ -389,7 +393,9 @@ fn hook_failures_fail_the_build_and_write_nothing() {
         if *plugin == "probe-panic" {
             // the checker may be inconsistent after a panic: its group stops, and the report is cut at the first panic
             // in transform order, so any checker count reports what one checker does
-            let names = |r: &rbxts_transform::CompileReport| -> Vec<String> { r.files.iter().map(|f| f.file_name.clone()).collect() };
+            let names = |r: &rbxts_transform::CompileReport| -> Vec<String> {
+                r.files.iter().map(|f| f.file_name.clone()).collect()
+            };
             assert_eq!(report.files.last().unwrap().file_name.rsplit('/').next(), Some("failures.ts"));
             assert_eq!(report.fatal.len(), 1, "{:?}", report.fatal);
             assert!(report.fatal[0].ends_with("failures.ts; later files were not transformed"), "{:?}", report.fatal);
@@ -1022,10 +1028,16 @@ fn checker_errors_are_explained_by_forwarding_plugins() {
 fn a_plugin_error_while_explaining_keeps_the_forwarded_diagnostics() {
     for (name, label) in [("aaloud.ts", "explain-loud-first"), ("approvedLoud.ts", "explain-loud-later")] {
         let Some(project) = Project::new(label) else { return };
-        project.write(&format!("src/shared/{name}"), "export const z = probeLoudName();
-");
-        project.write("src/shared/zzcheck.ts", "export const bad: number = \"x\";
-");
+        project.write(
+            &format!("src/shared/{name}"),
+            "export const z = probeLoudName();
+",
+        );
+        project.write(
+            "src/shared/zzcheck.ts",
+            "export const bad: number = \"x\";
+",
+        );
         let report = project.build(&["stamp", "probe-forward"], |_| {});
         assert!(report.fatal.is_empty(), "{name}: {:?}", report.fatal);
         let mut errors = errors(&report);
@@ -1063,8 +1075,10 @@ fn a_plugin_error_comes_before_the_macro_manager_error_as_stock() {
     let report = project.build(&["stamp", "probe"], |_| {});
     assert_eq!(
         report.fatal,
-        vec!["MacroManager could not find symbol for Promise
-You may need to update your @rbxts/compiler-types!"]
+        vec![
+            "MacroManager could not find symbol for Promise
+You may need to update your @rbxts/compiler-types!"
+        ]
     );
     assert_eq!(diagnostics(&report), Vec::<String>::new());
     assert!(!project.out_exists());
@@ -1279,8 +1293,10 @@ fn every_chain_link_super_call_and_body_is_offered_and_keeps_its_semantics() {
 /// separators, which it prints as their value, as stock roblox-ts's reprint does.)
 #[test]
 fn declining_or_lowering_as_roblox_ts_changes_no_output() {
-    let areas = ["binding", "classes", "contextual_this", "exprs", "jsx", "literals", "loops", "macros", "stmts", "stockfix"];
-    let modes = ["decline-all", "identity-expr", "identity-call", "identity-key", "identity-assign", "identity-fallback"];
+    let areas =
+        ["binding", "classes", "contextual_this", "exprs", "jsx", "literals", "loops", "macros", "stmts", "stockfix"];
+    let modes =
+        ["decline-all", "identity-expr", "identity-call", "identity-key", "identity-assign", "identity-fallback"];
     for area in areas {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(area);
         let names: Vec<String> = std::fs::read_dir(&fixture)
@@ -1479,7 +1495,10 @@ fn incremental_state_path_names_the_compilers_state_file() {
     // composite, with tsBuildInfoFile: `<base>.tsbuildinfo` gives `<base>.rbxts-rs.buildinfo`
     project.write("tsconfig.json", &with("\"composite\": true, \"tsBuildInfoFile\": \"cache/build.tsbuildinfo\","));
     let report = project.build_compile(&["probe"], None, |_| {}, |o| o.no_write = true);
-    assert_eq!(state_message(&report), vec![format!("probe: incremental state at {root}/cache/build.rbxts-rs.buildinfo")]);
+    assert_eq!(
+        state_message(&report),
+        vec![format!("probe: incremental state at {root}/cache/build.rbxts-rs.buildinfo")]
+    );
 }
 
 /// `compile_object_literal`: a `replace` (or `rename`) naming a key the literal writes only as an accessor reports

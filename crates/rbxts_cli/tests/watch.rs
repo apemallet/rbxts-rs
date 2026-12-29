@@ -1066,7 +1066,8 @@ fn a_new_file_a_referenced_project_includes_is_seen() {
 fn files_no_program_takes_in_start_no_rebuild() {
     let Some((base, root, links)) = linked_project("noprogram") else { return };
     let tsconfig = std::fs::read_to_string(root.join("tsconfig.json")).unwrap();
-    let tsconfig = tsconfig.replacen("\"include\": [\"src\"],", "\"include\": [\"src\"],\n\t\"exclude\": [\"src/excluded\"],", 1);
+    let tsconfig =
+        tsconfig.replacen("\"include\": [\"src\"],", "\"include\": [\"src\"],\n\t\"exclude\": [\"src/excluded\"],", 1);
     assert!(tsconfig.contains("\"exclude\""), "{tsconfig}");
     std::fs::write(root.join("tsconfig.json"), tsconfig).unwrap();
     std::fs::create_dir_all(root.join("src/excluded")).unwrap();
@@ -1171,7 +1172,10 @@ fn the_tsconfig_pretty_option_colours_the_watch_status_lines_and_prints_the_summ
     let tsconfig = std::fs::read_to_string(root.join("tsconfig.json")).unwrap();
     let with_pretty = |value: bool| {
         tsconfig
-            .replace("\"plugins\": [{ \"transform\": \"rbxts-transform-stamp\", \"prefix\": \"watch \" }]", "\"plugins\": []")
+            .replace(
+                "\"plugins\": [{ \"transform\": \"rbxts-transform-stamp\", \"prefix\": \"watch \" }]",
+                "\"plugins\": []",
+            )
             .replacen("\"compilerOptions\": {", &format!("\"compilerOptions\": {{\n\t\t\"pretty\": {value},"), 1)
     };
     std::fs::write(root.join("tsconfig.json"), with_pretty(true)).unwrap();

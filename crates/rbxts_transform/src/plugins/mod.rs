@@ -181,9 +181,9 @@ pub mod lifecycle;
 mod facts;
 mod hoist_check;
 mod identifiers;
+pub(crate) mod live;
 mod lowering;
 mod luau_walk;
-pub(crate) mod live;
 pub(crate) mod spill;
 
 /// The source a plugin diagnostic names (`PluginDiagnostic::source`, else its plugin's `diagnostic_source()`), for

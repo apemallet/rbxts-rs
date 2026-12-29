@@ -20,18 +20,13 @@ use std::sync::Arc;
 
 use rbxts_luau::{LateStrings, TempIds, create};
 use rbxts_plugin::erased::{DynInstance, DynPlugin, ErasedPart, ErasedShared, ErasedState};
-use rbxts_plugin::ts::{
-    Category, Checker, CompilerOptions, Diagnostic, Kind, Node, P, Program, SourceFile, Symbol,
-};
+use rbxts_plugin::ts::{Category, Checker, CompilerOptions, Diagnostic, Kind, Node, P, Program, SourceFile, Symbol};
 use rbxts_plugin::{
-    Aborted, Arg, BinOp, BuildKind, CallKind, CallSite, Callee, ChangeSet, CheckerInfo, Claim, Cx,
-    CxBackend, FileIndex, FileInfo, FinishBackend, FinishCx, Interest, JsDocTag, LocalCounts,
-    LuauExpr, LuauIdent, LuauStmt, ObjectEdits, PluginDiagnostic, RebuildPlan, SetupBackend,
-    SetupCx, StateOrigin, SymbolRole, Tag, Utf16Pos,
+    Aborted, Arg, BinOp, BuildKind, CallKind, CallSite, Callee, ChangeSet, CheckerInfo, Claim, Cx, CxBackend,
+    FileIndex, FileInfo, FinishBackend, FinishCx, Interest, JsDocTag, LocalCounts, LuauExpr, LuauIdent, LuauStmt,
+    ObjectEdits, PluginDiagnostic, RebuildPlan, SetupBackend, SetupCx, StateOrigin, SymbolRole, Tag, Utf16Pos,
 };
-use rbxts_project::{
-    FileRojoInfo, NetworkType, PackageInfo, ProjectServices, RbxType, ResolvedModuleInfo,
-};
+use rbxts_project::{FileRojoInfo, NetworkType, PackageInfo, ProjectServices, RbxType, ResolvedModuleInfo};
 use serde_json::{Map, Value};
 
 /// The fixture program, loaded once per test binary.
@@ -44,7 +39,7 @@ pub fn fixture() -> &'static Program {
             cwd: dir.to_owned(),
             checkers: 1,
             lazy_dts: false,
-        regions: false,
+            regions: false,
         })
         .unwrap_or_else(|_| panic!("the fixture tsconfig loads"));
         project.program as *const Program as usize
@@ -156,10 +151,7 @@ pub struct MockCx {
 impl MockCx {
     pub fn new(program: &'static Program, index: FileIndex, file: P<SourceFile>) -> MockCx {
         let path = file.get().file_name().to_owned();
-        let relative_path = path
-            .split_once("/fixture/")
-            .map_or(path.as_str(), |(_, rest)| rest)
-            .to_owned();
+        let relative_path = path.split_once("/fixture/").map_or(path.as_str(), |(_, rest)| rest).to_owned();
         let rojo = FileRojoInfo {
             out_path: path.replace("/src/", "/out/").replace(".ts", ".luau"),
             rbx_path: None,
@@ -171,13 +163,7 @@ impl MockCx {
         MockCx {
             program,
             plugin: "plugin",
-            file: FileInfo {
-                source: file,
-                index,
-                path,
-                relative_path,
-                rojo,
-            },
+            file: FileInfo { source: file, index, path, relative_path, rojo },
             phase: Phase::Claim,
             diagnostics: Vec::new(),
             late_keys: Vec::new(),
@@ -189,8 +175,7 @@ impl MockCx {
     }
 
     fn internal(&mut self, node: P<Node>, what: &str) -> Aborted {
-        self.diagnostics
-            .push(PluginDiagnostic::error(node, format!("internal: {what}")));
+        self.diagnostics.push(PluginDiagnostic::error(node, format!("internal: {what}")));
         Aborted
     }
 
@@ -224,11 +209,7 @@ impl MockCx {
     }
 
     fn messages(&self, category: Category) -> Vec<&str> {
-        self.diagnostics
-            .iter()
-            .filter(|d| d.category == category)
-            .map(|d| d.message.as_str())
-            .collect()
+        self.diagnostics.iter().filter(|d| d.category == category).map(|d| d.message.as_str()).collect()
     }
 }
 
@@ -281,20 +262,11 @@ impl CxBackend for MockCx {
         Err(self.internal(call.node, "compile_receiver is not mocked"))
     }
 
-    fn compile_call(
-        &mut self,
-        call: &CallSite,
-        _: Callee,
-        _: Vec<Arg>,
-    ) -> Result<LuauExpr, Aborted> {
+    fn compile_call(&mut self, call: &CallSite, _: Callee, _: Vec<Arg>) -> Result<LuauExpr, Aborted> {
         Err(self.internal(call.node, "compile_call is not mocked"))
     }
 
-    fn compile_object_literal(
-        &mut self,
-        node: P<Node>,
-        _: ObjectEdits,
-    ) -> Result<LuauExpr, Aborted> {
+    fn compile_object_literal(&mut self, node: P<Node>, _: ObjectEdits) -> Result<LuauExpr, Aborted> {
         Err(self.internal(node, "compile_object_literal is not mocked"))
     }
 
@@ -357,10 +329,7 @@ impl CxBackend for MockCx {
         if self.refused("import_named", false) {
             return Err(Aborted);
         }
-        Ok(create::property(
-            create::id(specifier.replace(['/', '@', '-'], "_")),
-            export,
-        ))
+        Ok(create::property(create::id(specifier.replace(['/', '@', '-'], "_")), export))
     }
 
     fn mark_import_used(&mut self, _: P<Node>) {
@@ -402,11 +371,7 @@ impl CxBackend for MockCx {
         let text = self.file.source.get().text();
         let start = start_of(node, self.file.source) as usize;
         let (line, character) = line_and_character(text, start);
-        Utf16Pos {
-            offset: text[..start].encode_utf16().count() as u32,
-            line,
-            character,
-        }
+        Utf16Pos { offset: text[..start].encode_utf16().count() as u32, line, character }
     }
 
     fn utf16_width(&self, node: P<Node>) -> u32 {
@@ -451,10 +416,8 @@ impl CxBackend for MockCx {
 
     fn report(&mut self, diagnostic: PluginDiagnostic) {
         if self.phase == Phase::Classify {
-            let message = format!(
-                "plugin `{}` reported a diagnostic from classify_symbol: {}",
-                self.plugin, diagnostic.message
-            );
+            let message =
+                format!("plugin `{}` reported a diagnostic from classify_symbol: {}", self.plugin, diagnostic.message);
             self.internal(diagnostic.node, &message);
             return;
         }
@@ -589,16 +552,10 @@ pub struct MockFinish {
 
 impl MockFinish {
     /// The compiler's key check: every key a current file uses has a value.
-    pub fn check_keys<'k>(
-        &self,
-        plugin: &str,
-        used: impl IntoIterator<Item = &'k String>,
-    ) -> Result<(), String> {
+    pub fn check_keys<'k>(&self, plugin: &str, used: impl IntoIterator<Item = &'k String>) -> Result<(), String> {
         for key in used {
             if self.late.get(key).is_none() {
-                return Err(format!(
-                    "plugin `{plugin}` left the late string `{key}` unresolved"
-                ));
+                return Err(format!("plugin `{plugin}` left the late string `{key}` unresolved"));
             }
         }
         Ok(())
@@ -640,10 +597,7 @@ impl FinishBackend for MockFinish {
     }
 
     fn warn_at(&mut self, file: FileIndex, pos: Utf16Pos, message: &str, _: Option<&str>) {
-        self.warnings.push(format!(
-            "{}:{}:{}: {message}",
-            file.0, pos.line, pos.character
-        ));
+        self.warnings.push(format!("{}:{}:{}: {message}", file.0, pos.line, pos.character));
     }
 
     fn info(&mut self, _: &str) {}
@@ -725,16 +679,11 @@ impl MockCompiler {
         let name = plugin.info().name;
         let functions = declared_functions(program);
         // the working copy: the committed state stays untouched if this build fails
-        let mut state = self
-            .committed
-            .clone()
-            .unwrap_or_else(|| plugin.default_state());
+        let mut state = self.committed.clone().unwrap_or_else(|| plugin.default_state());
 
         // rebuild_start only on a watch rebuild with a kept Shared and no changed input
         let mut shared = None;
-        if let (BuildKind::WatchRebuild { .. }, Some(kept), false) =
-            (setup.kind, &self.kept, setup.input_changed)
-        {
+        if let (BuildKind::WatchRebuild { .. }, Some(kept), false) = (setup.kind, &self.kept, setup.input_changed) {
             self.rebuild_start_calls += 1;
             let changes = setup.changes.clone().unwrap_or_default();
             if plugin.rebuild_start(kept, &state, &changes) == RebuildPlan::KeepShared {
@@ -747,21 +696,13 @@ impl MockCompiler {
             None => {
                 self.kept = None;
                 setup.transforms_all = true;
-                plugin
-                    .setup(&mut SetupCx::new(setup), &mut state)
-                    .map_err(|f| f.to_string())?
+                plugin.setup(&mut SetupCx::new(setup), &mut state).map_err(|f| f.to_string())?
             }
         };
 
         let instances: Vec<(Box<dyn DynInstance>, Interest)> = (0..checkers)
             .map(|index| {
-                let instance = plugin.instance(
-                    &shared,
-                    CheckerInfo {
-                        index,
-                        count: checkers,
-                    },
-                );
+                let instance = plugin.instance(&shared, CheckerInfo { index, count: checkers });
                 let mut interest = Interest::new();
                 instance.interest(&mut interest);
                 (instance, interest)
@@ -775,13 +716,7 @@ impl MockCompiler {
         let mut used_keys = Vec::new();
         let mut nth = 0;
         for (i, &file) in program.source_files().iter().enumerate() {
-            let base = file
-                .get()
-                .file_name()
-                .rsplit('/')
-                .next()
-                .unwrap()
-                .to_owned();
+            let base = file.get().file_name().rsplit('/').next().unwrap().to_owned();
             if file.is_declaration_file() || !files.contains(&base.as_str()) {
                 continue;
             }
@@ -797,9 +732,8 @@ impl MockCompiler {
             for call in calls_of(file) {
                 let callee = call.expression().expect("a callee");
                 let text = backend.source_text(call).to_owned();
-                let symbol = (callee.kind() == Kind::Identifier)
-                    .then(|| functions.get(callee.text()).copied())
-                    .flatten();
+                let symbol =
+                    (callee.kind() == Kind::Identifier).then(|| functions.get(callee.text()).copied()).flatten();
                 let tag = match symbol {
                     Some(symbol) if interest.wants_calls_by_symbol() => {
                         *memo.entry((symbol, SymbolRole::Callee)).or_insert_with(|| {
@@ -816,11 +750,7 @@ impl MockCompiler {
                 };
                 let site = CallSite {
                     node: call,
-                    kind: if call.kind() == Kind::NewExpression {
-                        CallKind::New
-                    } else {
-                        CallKind::Call
-                    },
+                    kind: if call.kind() == Kind::NewExpression { CallKind::New } else { CallKind::Call },
                     callee,
                     args: call.arguments(),
                     symbol,
@@ -843,34 +773,23 @@ impl MockCompiler {
             }
             used_keys.append(&mut backend.late_keys);
             diagnostics.extend(backend.diagnostics.iter().map(|d| {
-                let category = if d.category == Category::Error {
-                    "error"
-                } else {
-                    "warning"
-                };
+                let category = if d.category == Category::Error { "error" } else { "warning" };
                 format!("{category} {base}: {}", d.message)
             }));
         }
 
-        let mut finish = MockFinish {
-            transforms_all: setup_ran,
-            ..MockFinish::default()
-        };
+        let mut finish = MockFinish { transforms_all: setup_ran, ..MockFinish::default() };
         let has_errors = diagnostics.iter().any(|d| d.starts_with("error"));
         if !has_errors {
             let refs: Vec<(FileIndex, &ErasedPart)> = parts.iter().map(|(i, p)| (*i, p)).collect();
-            plugin
-                .finish(&shared, &mut state, &refs, &mut FinishCx::new(&mut finish))
-                .map_err(|f| f.to_string())?;
+            plugin.finish(&shared, &mut state, &refs, &mut FinishCx::new(&mut finish)).map_err(|f| f.to_string())?;
             finish.check_keys(name, &used_keys)?;
         }
         let sites = pending
             .into_iter()
             .map(|(file, text, outcome)| {
                 let outcome = match outcome {
-                    Ok(Some(expr)) if !has_errors => {
-                        Outcome::Luau(rbxts_luau::render_expr(&expr, &finish.late))
-                    }
+                    Ok(Some(expr)) if !has_errors => Outcome::Luau(rbxts_luau::render_expr(&expr, &finish.late)),
                     Ok(Some(_)) => Outcome::Luau("<not rendered: the build has errors>".to_owned()),
                     Ok(None) => Outcome::Lowered,
                     Err(()) => Outcome::Aborted,
@@ -895,21 +814,13 @@ impl MockCompiler {
 type ClassifyMemo = HashMap<(P<Symbol>, SymbolRole), Option<Tag>>;
 
 /// Runs a hook; an `Err` without a new error diagnostic becomes an internal error naming the plugin.
-fn guarded<T>(
-    backend: &mut MockCx,
-    hook: impl FnOnce(&mut Cx<'_>) -> Result<T, rbxts_plugin::Abort>,
-) -> Result<T, ()> {
+fn guarded<T>(backend: &mut MockCx, hook: impl FnOnce(&mut Cx<'_>) -> Result<T, rbxts_plugin::Abort>) -> Result<T, ()> {
     let errors_before = backend.errors().len();
     let result = hook(&mut Cx::new(backend));
     if result.is_err() && backend.errors().len() == errors_before {
-        let message = format!(
-            "internal: plugin `{}` returned Err without reporting an error",
-            backend.plugin
-        );
+        let message = format!("internal: plugin `{}` returned Err without reporting an error", backend.plugin);
         let root = backend.root();
-        backend
-            .diagnostics
-            .push(PluginDiagnostic::error(root, message));
+        backend.diagnostics.push(PluginDiagnostic::error(root, message));
     }
     result.map_err(|_| ())
 }

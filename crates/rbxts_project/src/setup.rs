@@ -1178,7 +1178,10 @@ mod tests {
     fn package_fields_that_are_not_strings_are_errors() {
         // roblox-ts crashes (a TypeError from `path.resolve`) on each of these
         assert_eq!(package_mapping(r#"{"main": 1}"#), Err(r#""main" must be a string, not 1"#.into()));
-        assert_eq!(package_mapping(r#"{"main": "a.lua", "types": {}}"#), Err(r#""types" must be a string, not {}"#.into()));
+        assert_eq!(
+            package_mapping(r#"{"main": "a.lua", "types": {}}"#),
+            Err(r#""types" must be a string, not {}"#.into())
+        );
         assert_eq!(
             package_mapping(r#"{"main": "a.lua", "typings": ["x"]}"#),
             Err(r#""typings" must be a string, not ["x"]"#.into())

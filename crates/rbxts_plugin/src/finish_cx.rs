@@ -93,12 +93,7 @@ pub trait FinishBackend {
     /// - A build in a new process runs `finish`, which records the glob anew: nothing is persisted.
     ///
     /// **Default:** `matcher.expand(root)`, recording nothing.
-    fn record_glob(
-        &mut self,
-        root: &Path,
-        pattern: &str,
-        matcher: Arc<dyn GlobMatcher>,
-    ) -> Vec<String> {
+    fn record_glob(&mut self, root: &Path, pattern: &str, matcher: Arc<dyn GlobMatcher>) -> Vec<String> {
         let _ = pattern;
         crate::glob::expand_unrecorded(root, &*matcher)
     }
@@ -302,9 +297,7 @@ impl<'a> FinishCx<'a> {
     /// Removes the plugin's folder of artifacts if it is empty at commit ([`FinishBackend::remove_empty_dir`]). A
     /// refused path is a plugin bug: the [`Fatal`] stops the build (`cx.remove_empty_dir(dir)?`).
     pub fn remove_empty_dir(&mut self, path: impl AsRef<Path>) -> Result<(), Fatal> {
-        self.backend
-            .remove_empty_dir(path.as_ref())
-            .map_err(Fatal::new)
+        self.backend.remove_empty_dir(path.as_ref()).map_err(Fatal::new)
     }
 
     /// Watches a glob root ([`FinishBackend::watch_dir`]).
@@ -314,14 +307,8 @@ impl<'a> FinishCx<'a> {
 
     /// Matches a glob under the absolute directory `root` for the artifacts: in watch, a change in the matches runs
     /// `finish` again ([`FinishBackend::record_glob`]). `pattern` names the glob: one pattern, one matcher.
-    pub fn record_glob(
-        &mut self,
-        root: impl AsRef<Path>,
-        pattern: &str,
-        matcher: impl GlobMatcher,
-    ) -> Vec<String> {
-        self.backend
-            .record_glob(root.as_ref(), pattern, Arc::new(matcher))
+    pub fn record_glob(&mut self, root: impl AsRef<Path>, pattern: &str, matcher: impl GlobMatcher) -> Vec<String> {
+        self.backend.record_glob(root.as_ref(), pattern, Arc::new(matcher))
     }
 
     /// A directory's entries, sorted by name, recorded for watch ([`FinishBackend::read_dir`]). `None` when it is
@@ -367,8 +354,7 @@ struct DirRoots<'a> {
 /// A component Windows would rewrite when opening it (a trailing `.` or space), so that two spellings name one
 /// directory.
 fn has_rewritten_component(path: &str) -> bool {
-    path.split(['/', '\\'])
-        .any(|c| c != "." && c != ".." && (c.ends_with('.') || c.ends_with(' ')))
+    path.split(['/', '\\']).any(|c| c != "." && c != ".." && (c.ends_with('.') || c.ends_with(' ')))
 }
 
 /// The path as the file system resolves it, as a comparison key: its deepest existing ancestor canonicalised
@@ -396,11 +382,7 @@ fn real_key(path: &str, case_sensitive: bool) -> String {
     while key.len() > 1 && key.ends_with('/') && !key.ends_with(":/") {
         key.pop();
     }
-    if case_sensitive {
-        key
-    } else {
-        key.to_lowercase()
-    }
+    if case_sensitive { key } else { key.to_lowercase() }
 }
 
 /// `key` lies strictly inside `root` (both [`real_key`]s).
@@ -422,17 +404,11 @@ fn remove_empty_dir_now(roots: &DirRoots<'_>, path: &Path) -> Result<(), String>
     }
     let key = real_key(&absolute, roots.case_sensitive);
     let root_key = |root: &str| (!root.is_empty()).then(|| real_key(root, roots.case_sensitive));
-    let (project, out, include, source) = (
-        root_key(roots.project),
-        root_key(roots.out),
-        root_key(roots.include),
-        root_key(roots.source),
-    );
+    let (project, out, include, source) =
+        (root_key(roots.project), root_key(roots.out), root_key(roots.include), root_key(roots.source));
     for root in [&project, &out, &include, &source].into_iter().flatten() {
         if key == *root || is_inside(root, &key) {
-            return refused(
-                "is the project directory, the outDir, the include path or the source root, or holds one",
-            );
+            return refused("is the project directory, the outDir, the include path or the source root, or holds one");
         }
     }
     let inside = |root: &Option<String>| root.as_ref().is_some_and(|root| is_inside(&key, root));
@@ -472,14 +448,7 @@ fn remove_empty_dir_now(roots: &DirRoots<'_>, path: &Path) -> Result<(), String>
     match std::fs::remove_dir(target) {
         Ok(()) => Ok(()),
         // Something was created or removed in between.
-        Err(e)
-            if matches!(
-                e.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty
-            ) =>
-        {
-            Ok(())
-        }
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty) => Ok(()),
         Err(e) => Err(format!("remove_empty_dir: could not remove {absolute}: {e}")),
     }
 }
@@ -495,10 +464,7 @@ mod tests {
 
     impl Tree {
         fn new(name: &str) -> Tree {
-            let dir = std::env::temp_dir().join(format!(
-                "rbxts_plugin-remove-empty-dir-{name}-{}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir().join(format!("rbxts_plugin-remove-empty-dir-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             for sub in ["src", "out", "include"] {
                 std::fs::create_dir_all(dir.join(sub)).unwrap();
@@ -515,12 +481,8 @@ mod tests {
         }
 
         fn remove(&self, path: impl AsRef<Path>) -> Result<(), String> {
-            let (project, out, include, source) = (
-                self.text(""),
-                self.text("out"),
-                self.text("include"),
-                self.text("src"),
-            );
+            let (project, out, include, source) =
+                (self.text(""), self.text("out"), self.text("include"), self.text("src"));
             let roots = DirRoots {
                 project: project.trim_end_matches('/'),
                 out: &out,
@@ -607,12 +569,8 @@ mod tests {
     fn the_include_path_inside_out_is_open() {
         let tree = Tree::new("include-in-out");
         std::fs::create_dir_all(tree.path("out/include/flamework")).unwrap();
-        let (project, out, include, source) = (
-            tree.text(""),
-            tree.text("out"),
-            tree.text("out/include"),
-            tree.text("src"),
-        );
+        let (project, out, include, source) =
+            (tree.text(""), tree.text("out"), tree.text("out/include"), tree.text("src"));
         let roots = DirRoots {
             project: project.trim_end_matches('/'),
             out: &out,
@@ -620,10 +578,7 @@ mod tests {
             source: &source,
             case_sensitive: false,
         };
-        assert_eq!(
-            remove_empty_dir_now(&roots, &tree.path("out/include/flamework")),
-            Ok(())
-        );
+        assert_eq!(remove_empty_dir_now(&roots, &tree.path("out/include/flamework")), Ok(()));
         assert!(!tree.path("out/include/flamework").exists());
         assert!(remove_empty_dir_now(&roots, &tree.path("out/include")).is_err());
     }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use rbxts_plugin::ts::{Diagnostic, P, Symbol};
 use rbxts_plugin::{
-    Abort, CallSite, CheckerInfo, Claim, Cx, Fatal, FileIndex, FinishCx, Interest, LuauExpr,
-    PResult, Plugin, PluginDiagnostic, PluginInfo, PluginInstance, SetupCx, SymbolRole, Tag,
+    Abort, CallSite, CheckerInfo, Claim, Cx, Fatal, FileIndex, FinishCx, Interest, LuauExpr, PResult, Plugin,
+    PluginDiagnostic, PluginInfo, PluginInstance, SetupCx, SymbolRole, Tag,
 };
 
 /// The contract a [`Rogue`] breaks.
@@ -37,11 +37,7 @@ impl Plugin for Rogue {
     type Instance = RogueInstance;
 
     fn info(&self) -> PluginInfo {
-        PluginInfo {
-            name: "rogue",
-            version: "0.0.0",
-            tsconfig_transform: None,
-        }
+        PluginInfo { name: "rogue", version: "0.0.0", tsconfig_transform: None }
     }
 
     fn setup(&self, _: &mut SetupCx<'_>, _: &mut ()) -> Result<Arc<Mode>, Fatal> {
@@ -49,19 +45,10 @@ impl Plugin for Rogue {
     }
 
     fn instance(&self, shared: Arc<Mode>, _: CheckerInfo) -> RogueInstance {
-        RogueInstance {
-            mode: *shared,
-            saved: RefCell::new(None),
-        }
+        RogueInstance { mode: *shared, saved: RefCell::new(None) }
     }
 
-    fn finish(
-        &self,
-        _: &Mode,
-        _: &mut (),
-        _: &[(FileIndex, &())],
-        _: &mut FinishCx<'_>,
-    ) -> Result<(), Fatal> {
+    fn finish(&self, _: &Mode, _: &mut (), _: &[(FileIndex, &())], _: &mut FinishCx<'_>) -> Result<(), Fatal> {
         Ok(())
     }
 }
@@ -106,20 +93,13 @@ impl PluginInstance for RogueInstance {
         Ok(())
     }
 
-    fn explain_checker_diagnostic(
-        &self,
-        cx: &mut Cx<'_>,
-        diagnostic: P<Diagnostic>,
-    ) -> Option<PluginDiagnostic> {
+    fn explain_checker_diagnostic(&self, cx: &mut Cx<'_>, diagnostic: P<Diagnostic>) -> Option<PluginDiagnostic> {
         // `localize()`, not `message_text()`, which is empty for diagnostics made from a message
         let text = diagnostic.localize();
         text.contains("removed").then(|| {
             let file = cx.file().relative_path.clone();
-            PluginDiagnostic::error(
-                cx.file().source.as_node(),
-                format!("{file}: explained: {text}"),
-            )
-            .with_hint("Rebuild the package.")
+            PluginDiagnostic::error(cx.file().source.as_node(), format!("{file}: explained: {text}"))
+                .with_hint("Rebuild the package.")
         })
     }
 }

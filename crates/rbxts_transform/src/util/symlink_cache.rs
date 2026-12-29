@@ -81,7 +81,8 @@ impl SymlinkedDirectories {
         }
         let symlink_path = symlink_path.ensure_trailing_directory_separator();
         if seen_symlinks.insert(symlink_path) {
-            let real_path = tspath::to_path(&common_resolved, cwd, case_sensitive).ensure_trailing_directory_separator();
+            let real_path =
+                tspath::to_path(&common_resolved, cwd, case_sensitive).ensure_trailing_directory_separator();
             self.by_realpath.entry(real_path).or_default().push(common_original);
         }
     }

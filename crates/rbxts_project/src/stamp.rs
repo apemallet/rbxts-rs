@@ -134,8 +134,10 @@ mod windows {
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
-        fn NtQueryFullAttributesFile(attributes: *const ObjectAttributes, information: *mut FileNetworkOpenInformation)
-        -> i32;
+        fn NtQueryFullAttributesFile(
+            attributes: *const ObjectAttributes,
+            information: *mut FileNetworkOpenInformation,
+        ) -> i32;
     }
 
     const OBJ_CASE_INSENSITIVE: u32 = 0x40;

@@ -20,13 +20,11 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use rbxts_luau::{
-    AnyIdentifier, BinaryOperator, ElseBody, Expr, InterpolatedStringPart, Stmt, TableField, create,
-};
+use crate::shared::diagnostics::new_ad_hoc_message;
+use rbxts_luau::{AnyIdentifier, BinaryOperator, ElseBody, Expr, InterpolatedStringPart, Stmt, TableField, create};
 use rbxts_luau_check::{CompileError, LUAU_VERSION};
 use tsrs_ast::{Diagnostic, Node, SourceFile, new_diagnostic};
 use tsrs_core::{P, TextRange};
-use crate::shared::diagnostics::new_ad_hoc_message;
 use tsrs_diagnostics::Category;
 
 use super::file_state::SpillableLocal;
@@ -330,9 +328,9 @@ pub(crate) fn decide(source: &str, directive: bool) -> Verdict {
         if unfolded_first.is_none() {
             return match at(&last_error) {
                 None => Verdict::Loads,
-                Some(last) => Verdict::Fails(
-                    errors[..errors.len() - 1].iter().find_map(|level| at(level)).unwrap_or(last),
-                ),
+                Some(last) => {
+                    Verdict::Fails(errors[..errors.len() - 1].iter().find_map(|level| at(level)).unwrap_or(last))
+                }
             };
         }
         unfolded = Some(unfolded_first);

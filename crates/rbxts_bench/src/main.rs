@@ -139,8 +139,10 @@ fn record(phases: &mut Vec<Phase>, name: &'static str, time: Duration) {
 }
 
 fn message(d: P<Diagnostic>) -> String {
-    flatten_diagnostic_message(d, "
-")
+    flatten_diagnostic_message(
+        d, "
+",
+    )
 }
 
 /// Where a diagnostic is, as TypeScript's plain formatter puts it: `file(line,column)` (1-based, the column in UTF-16
@@ -171,7 +173,7 @@ fn run(args: &Args) -> i32 {
         cwd,
         checkers: args.checkers,
         lazy_dts: args.lazy_dts,
-    regions: false,
+        regions: false,
     }) {
         Ok(p) => p,
         Err(diags) => {

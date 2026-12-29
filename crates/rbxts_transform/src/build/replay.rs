@@ -6,11 +6,11 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use crate::shared::diagnostics::new_ad_hoc_message;
 use rustc_hash::FxHashMap;
 use tsrs_ast::{Diagnostic, DiagnosticExt, SourceFile, new_diagnostic};
 use tsrs_compiler::Program;
 use tsrs_core::{P, TextRange};
-use crate::shared::diagnostics::new_ad_hoc_message;
 use tsrs_diagnostics::Category;
 
 use super::state::DiskDiagnostic;
@@ -45,7 +45,11 @@ fn plain(d: P<Diagnostic>) -> Option<(u32, u32, String)> {
 
 /// `owner`'s diagnostics as the incremental state keeps them (`plugin`: which of them plugins reported), and whether
 /// one of them could not be kept.
-pub fn to_disk(diagnostics: &[P<Diagnostic>], plugin: &[P<Diagnostic>], owner: P<SourceFile>) -> (Vec<DiskDiagnostic>, bool) {
+pub fn to_disk(
+    diagnostics: &[P<Diagnostic>],
+    plugin: &[P<Diagnostic>],
+    owner: P<SourceFile>,
+) -> (Vec<DiskDiagnostic>, bool) {
     let owner = owner.get().file_name();
     let mut kept = Vec::with_capacity(diagnostics.len());
     for &d in diagnostics {
@@ -53,7 +57,13 @@ pub fn to_disk(diagnostics: &[P<Diagnostic>], plugin: &[P<Diagnostic>], owner: P
         let mut related = Vec::new();
         for &r in d.related_information() {
             let Some((pos, end, text)) = plain(r) else { return (Vec::new(), true) };
-            related.push((r.file().map(|f| f.get().file_name().to_owned()), pos, end, category_number(r.category()), text));
+            related.push((
+                r.file().map(|f| f.get().file_name().to_owned()),
+                pos,
+                end,
+                category_number(r.category()),
+                text,
+            ));
         }
         kept.push(DiskDiagnostic {
             file: d.file().map(|f| f.get().file_name()).filter(|&name| name != owner).map(str::to_owned),
@@ -157,8 +167,13 @@ mod tests {
         std::fs::write(dir.path().join("a.ts"), "export const a = 1;\n").unwrap();
         std::fs::write(dir.path().join("b.ts"), "export const b = 2;\n").unwrap();
         let cwd = dir.path().to_string_lossy().replace('\\', "/");
-        let options =
-            rbxts_project::LoadOptions { tsconfig: "tsconfig.json".into(), cwd: cwd.clone(), checkers: 1, lazy_dts: false, regions: false };
+        let options = rbxts_project::LoadOptions {
+            tsconfig: "tsconfig.json".into(),
+            cwd: cwd.clone(),
+            checkers: 1,
+            lazy_dts: false,
+            regions: false,
+        };
         let Ok(project) = rbxts_project::load(&options) else { panic!("the project loads") };
         let program = project.program;
         let a = program.get_source_file(&format!("{cwd}/a.ts")).expect("a.ts");

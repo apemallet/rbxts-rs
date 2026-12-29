@@ -418,7 +418,12 @@ impl ReadLog {
 
     /// Records a directory listing as a reader saw it (`entries`: every entry, with its kind and whether it is a link;
     /// the view keeps what the reader looked at).
-    pub fn see_listing(&self, dir: &str, view: ListingView, entries: impl IntoIterator<Item = (String, EntryKind, bool)>) {
+    pub fn see_listing(
+        &self,
+        dir: &str,
+        view: ListingView,
+        entries: impl IntoIterator<Item = (String, EntryKind, bool)>,
+    ) {
         if dir.starts_with("bundled:") {
             return;
         }

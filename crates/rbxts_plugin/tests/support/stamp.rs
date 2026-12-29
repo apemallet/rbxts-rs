@@ -20,9 +20,8 @@ use std::sync::Arc;
 
 use rbxts_plugin::ts::{P, Symbol};
 use rbxts_plugin::{
-    BuildKind, CallKind, CallSite, CheckerInfo, Claim, Cx, Fatal, FileIndex, FinishCx, Interest,
-    LuauExpr, PResult, Plugin, PluginInfo, PluginInstance, SetupCx, StateOrigin, SymbolRole, Tag,
-    text_literal,
+    BuildKind, CallKind, CallSite, CheckerInfo, Claim, Cx, Fatal, FileIndex, FinishCx, Interest, LuauExpr, PResult,
+    Plugin, PluginInfo, PluginInstance, SetupCx, StateOrigin, SymbolRole, Tag, text_literal,
 };
 
 pub const HERE: Tag = Tag(0);
@@ -60,26 +59,16 @@ impl Plugin for Stamp {
     type Instance = StampInstance;
 
     fn info(&self) -> PluginInfo {
-        PluginInfo {
-            name: "stamp",
-            version: "0.1.0",
-            tsconfig_transform: Some("rbxts-transform-stamp"),
-        }
+        PluginInfo { name: "stamp", version: "0.1.0", tsconfig_transform: Some("rbxts-transform-stamp") }
     }
 
-    fn setup(
-        &self,
-        cx: &mut SetupCx<'_>,
-        state: &mut StampState,
-    ) -> Result<Arc<StampShared>, Fatal> {
+    fn setup(&self, cx: &mut SetupCx<'_>, state: &mut StampState) -> Result<Arc<StampShared>, Fatal> {
         let mut prefix = match cx.tsconfig_entry().and_then(|entry| entry.get("prefix")) {
             None => "build ".to_owned(),
             Some(serde_json::Value::String(s)) => s.clone(),
             Some(other) => {
-                return Err(
-                    Fatal::new(format!("stamp: `prefix` must be a string, got {other}"))
-                        .with_hint("Set it in tsconfig.json under compilerOptions.plugins."),
-                );
+                return Err(Fatal::new(format!("stamp: `prefix` must be a string, got {other}"))
+                    .with_hint("Set it in tsconfig.json under compilerOptions.plugins."));
             }
         };
         if let Some(from_env) = cx.env("STAMP_PREFIX") {
@@ -87,28 +76,18 @@ impl Plugin for Stamp {
         }
         // a new process reuses what the last build persisted
         if cx.state_origin() == StateOrigin::Fresh && cx.build_kind() == BuildKind::Incremental {
-            let bytes = cx
-                .read_persisted(STATE_FILE)
-                .map_err(|e| Fatal::new(format!("stamp: {e}")))?;
+            let bytes = cx.read_persisted(STATE_FILE).map_err(|e| Fatal::new(format!("stamp: {e}")))?;
             if let Some(bytes) = bytes {
                 let text = String::from_utf8_lossy(&bytes);
-                state.builds = text
-                    .trim()
-                    .parse()
-                    .map_err(|_| Fatal::new("stamp: corrupt state file"))?;
+                state.builds = text.trim().parse().map_err(|_| Fatal::new("stamp: corrupt state file"))?;
             }
         }
-        cx.info(&format!(
-            "stamp: prefix {prefix:?}, {} earlier builds",
-            state.builds
-        ));
+        cx.info(&format!("stamp: prefix {prefix:?}, {} earlier builds", state.builds));
         Ok(Arc::new(StampShared { prefix }))
     }
 
     fn instance(&self, _shared: Arc<StampShared>, _checker: CheckerInfo) -> StampInstance {
-        StampInstance {
-            keys: RefCell::new(Vec::new()),
-        }
+        StampInstance { keys: RefCell::new(Vec::new()) }
     }
 
     fn finish(
@@ -118,10 +97,7 @@ impl Plugin for Stamp {
         parts: &[(FileIndex, &StampPart)],
         cx: &mut FinishCx<'_>,
     ) -> Result<(), Fatal> {
-        let total = parts
-            .iter()
-            .map(|(_, part)| part.build_keys.len())
-            .sum::<usize>();
+        let total = parts.iter().map(|(_, part)| part.build_keys.len()).sum::<usize>();
         let mut k = 0;
         for (_, part) in parts {
             for key in &part.build_keys {
@@ -130,10 +106,7 @@ impl Plugin for Stamp {
             }
         }
         state.builds += 1;
-        cx.write_artifact(
-            REPORT_FILE,
-            format!("{{\"sites\":{total},\"builds\":{}}}\n", state.builds).into_bytes(),
-        );
+        cx.write_artifact(REPORT_FILE, format!("{{\"sites\":{total},\"builds\":{}}}\n", state.builds).into_bytes());
         cx.write_state_file(STATE_FILE, state.builds.to_string().into_bytes());
         Ok(())
     }
@@ -150,10 +123,7 @@ impl PluginInstance for StampInstance {
         if role != SymbolRole::Callee {
             return None;
         }
-        let tag = cx
-            .symbol_jsdoc_tags(symbol)
-            .into_iter()
-            .find(|t| t.name == "stamp")?;
+        let tag = cx.symbol_jsdoc_tags(symbol).into_iter().find(|t| t.name == "stamp")?;
         Some(match tag.comment.as_str() {
             "" => HERE,
             "build" => BUILD,
@@ -172,10 +142,7 @@ impl PluginInstance for StampInstance {
         }
         if tag == UNKNOWN {
             let name = cx.source_text(call.callee);
-            cx.warning(
-                call.node,
-                format!("`{name}` has an unknown @stamp mode; the call is left as it is"),
-            );
+            cx.warning(call.node, format!("`{name}` has an unknown @stamp mode; the call is left as it is"));
             return Ok(Claim::Decline);
         }
         if !call.args.is_empty() {
@@ -193,18 +160,11 @@ impl PluginInstance for StampInstance {
             return Ok(Claim::Take(cx.late_string(&key)));
         }
         let pos = cx.utf16_pos(call.node);
-        let label = format!(
-            "{}:{}:{}",
-            cx.file().relative_path,
-            pos.line + 1,
-            pos.character + 1
-        );
+        let label = format!("{}:{}:{}", cx.file().relative_path, pos.line + 1, pos.character + 1);
         Ok(Claim::Take(text_literal(&label)))
     }
 
     fn end_file(&self, _cx: &mut Cx<'_>) -> PResult<StampPart> {
-        Ok(StampPart {
-            build_keys: std::mem::take(&mut *self.keys.borrow_mut()),
-        })
+        Ok(StampPart { build_keys: std::mem::take(&mut *self.keys.borrow_mut()) })
     }
 }

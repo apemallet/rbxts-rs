@@ -78,12 +78,7 @@ pub trait SetupBackend {
     ///   in the incremental state is a changed build input.
     ///
     /// **Default:** `matcher.expand(root)`, recording nothing.
-    fn record_glob(
-        &mut self,
-        root: &Path,
-        pattern: &str,
-        matcher: Arc<dyn GlobMatcher>,
-    ) -> Vec<String> {
+    fn record_glob(&mut self, root: &Path, pattern: &str, matcher: Arc<dyn GlobMatcher>) -> Vec<String> {
         let _ = pattern;
         crate::glob::expand_unrecorded(root, &*matcher)
     }
@@ -197,13 +192,7 @@ impl<'a> SetupCx<'a> {
 
     /// Matches a glob under the absolute directory `root`, recorded as a build input: in watch, a change in the
     /// matches runs setup again ([`SetupBackend::record_glob`]). `pattern` names the glob: one pattern, one matcher.
-    pub fn record_glob(
-        &mut self,
-        root: impl AsRef<Path>,
-        pattern: &str,
-        matcher: impl GlobMatcher,
-    ) -> Vec<String> {
-        self.backend
-            .record_glob(root.as_ref(), pattern, Arc::new(matcher))
+    pub fn record_glob(&mut self, root: impl AsRef<Path>, pattern: &str, matcher: impl GlobMatcher) -> Vec<String> {
+        self.backend.record_glob(root.as_ref(), pattern, Arc::new(matcher))
     }
 }

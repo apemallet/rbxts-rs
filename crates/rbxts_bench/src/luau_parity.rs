@@ -353,16 +353,21 @@ fn expr(v: &Value) -> R<Expr> {
             name: str_field(v, "name")?,
             facts: Facts::default(),
         })),
-        "CallExpression" => {
-            Expr::Call(Box::new(CallExpression { expression: sub("expression")?, args: list("args")?, facts: Facts::default() }))
-        }
+        "CallExpression" => Expr::Call(Box::new(CallExpression {
+            expression: sub("expression")?,
+            args: list("args")?,
+            facts: Facts::default(),
+        })),
         "MethodCallExpression" => Expr::MethodCall(Box::new(MethodCallExpression {
             name: str_field(v, "name")?,
             expression: sub("expression")?,
             args: list("args")?,
             facts: Facts::default(),
         })),
-        "ParenthesizedExpression" => Expr::Parenthesized(Box::new(ParenthesizedExpression { expression: sub("expression")?, facts: Facts::default() })),
+        "ParenthesizedExpression" => Expr::Parenthesized(Box::new(ParenthesizedExpression {
+            expression: sub("expression")?,
+            facts: Facts::default(),
+        })),
         "None" => Expr::None,
         "NilLiteral" => Expr::Nil,
         "FalseLiteral" => Expr::False,

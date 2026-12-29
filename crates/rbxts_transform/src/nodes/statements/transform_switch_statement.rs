@@ -9,10 +9,10 @@ use tsrs_core::P;
 
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
-use crate::plugins::live::{Extra, LiveFrame};
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::nodes::statements::transform_continue_statement::create_continue;
 use crate::nodes::transform_statement_list::transform_statement_list;
+use crate::plugins::live::{Extra, LiveFrame};
 use crate::util::create_hoist_declaration::create_hoist_declaration;
 use crate::util::expression_might_mutate::expression_might_mutate;
 use crate::util::traversal::skip_downwards;
@@ -227,7 +227,11 @@ fn transform_switch_middle_default(
         tests.push(Stmt::If(Box::new(first)));
         if can_fall_through_to {
             // a case that fell into the default skips the tests (`_case` stays nil)
-            tests = vec![create::if_stmt(create::unary(UnaryOperator::Not, fall_through_flag.clone()), tests, ElseBody::default())];
+            tests = vec![create::if_stmt(
+                create::unary(UnaryOperator::Not, fall_through_flag.clone()),
+                tests,
+                ElseBody::default(),
+            )];
         }
         statements.extend(tests);
     }
@@ -258,13 +262,8 @@ fn transform_switch_middle_default(
             condition = create::binary(fall_through_flag.clone(), BinaryOperator::Or, condition);
         }
         let live = crate::plugins::live::push(state, || LiveFrame::block(&statements));
-        let (clause_statements, can_fall_through_from) = transform_case_clause_body(
-            state,
-            case_clause_node,
-            condition,
-            &fall_through_flag_id,
-            i + 1 < later.len(),
-        );
+        let (clause_statements, can_fall_through_from) =
+            transform_case_clause_body(state, case_clause_node, condition, &fall_through_flag_id, i + 1 < later.len());
         crate::plugins::live::pop(state, live);
         statements.extend(clause_statements);
         can_fall_through_to = can_fall_through_from;

@@ -53,13 +53,14 @@ fn line_of(file: &SourceFile, pos: u32) -> usize {
 
 fn jsdoc_links(tsconfig: String, filter: &str) -> i32 {
     let cwd = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
-    let project = match rbxts_project::load(&LoadOptions { tsconfig, cwd, checkers: 1, lazy_dts: false, regions: false }) {
-        Ok(p) => p,
-        Err(diags) => {
-            eprintln!("tsconfig could not be used ({} diagnostics)", diags.len());
-            return 2;
-        }
-    };
+    let project =
+        match rbxts_project::load(&LoadOptions { tsconfig, cwd, checkers: 1, lazy_dts: false, regions: false }) {
+            Ok(p) => p,
+            Err(diags) => {
+                eprintln!("tsconfig could not be used ({} diagnostics)", diags.len());
+                return 2;
+            }
+        };
     let ctx = Context::background();
     project.program.bind_source_files();
     let mut checker = project.program.get_type_checker(&ctx);
@@ -85,9 +86,9 @@ fn jsdoc_links(tsconfig: String, filter: &str) -> i32 {
                     // Structural: the linked symbol's declaration is a parameter of the JSDoc host. Flamework matches by
                     // symbol identity against the signature's parameters; the two agree when the JSDoc sits on the
                     // signature itself, as in every Flamework package.
-                    let is_param_of_host = symbol.value_declaration().is_some_and(|d| {
-                        d.kind() == Kind::Parameter && d.parent().is_some_and(|p| p == host)
-                    });
+                    let is_param_of_host = symbol
+                        .value_declaration()
+                        .is_some_and(|d| d.kind() == Kind::Parameter && d.parent().is_some_and(|p| p == host));
                     println!(
                         "  :{line} {{@link {}}} -> {} ({decl}){} [host {:?}]",
                         source_text(&file, name),

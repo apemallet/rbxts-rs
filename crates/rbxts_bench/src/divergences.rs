@@ -204,7 +204,8 @@ mod tests {
         let d = Divergences::load(&path, "p").unwrap();
         assert!(d.is_ts7("t") && !d.is_ts7("a"));
         assert_eq!(d.describe("t"), Some("accepted t"));
-        let entry = |fixes: &[&str]| Entry { fixes: fixes.iter().map(|f| f.to_string()).collect(), output: String::new() };
+        let entry =
+            |fixes: &[&str]| Entry { fixes: fixes.iter().map(|f| f.to_string()).collect(), output: String::new() };
         assert!(d.only_ts7(&entry(&["t"])));
         assert!(!d.only_ts7(&entry(&["a", "t"])));
         assert!(!d.only_ts7(&entry(&[])));

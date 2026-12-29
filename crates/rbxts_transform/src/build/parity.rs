@@ -444,12 +444,16 @@ pub fn diagnostic_texts(report: &CompileReport, root: &Path) -> Vec<String> {
             let message = flatten_diagnostic_message(d, "\n");
             format!("{category} {file}:{} TS{}: {message}{related}", d.pos().unwrap_or(0), code_slot(d))
         })
-        .chain(report.warnings.iter().map(|w| format!("warning {}", w.replace('\\', "/").to_lowercase().replace(&root, ""))))
+        .chain(
+            report
+                .warnings
+                .iter()
+                .map(|w| format!("warning {}", w.replace('\\', "/").to_lowercase().replace(&root, ""))),
+        )
         .collect();
     out.sort();
     out
 }
-
 
 /// A diagnostic's code slot as the reporter shows it: a plugin diagnostic's code or source (`TS1117`,
 /// `TS @flamework-experimental/transformer`), so a rebuild that lost either differs from a clean build; else the
@@ -536,8 +540,8 @@ pub fn run(options: &ParityOptions<'_>, script: &Script) -> Result<Vec<StepResul
         checkers: options.checkers,
     };
     // with project references too: the clean build must build the referenced projects, whose outputs are compared
-    let in_copy =
-        !options.plugins.is_empty() || rbxts_project::graph::has_references(&work.join(&options.tsconfig).to_string_lossy());
+    let in_copy = !options.plugins.is_empty()
+        || rbxts_project::graph::has_references(&work.join(&options.tsconfig).to_string_lossy());
     let mut session = BuildSession::new(compile_options(&work, None), &plugin_options, !options.incremental);
     let mut results = Vec::new();
     let all_steps: Vec<Step> =
@@ -647,7 +651,10 @@ pub fn run(options: &ParityOptions<'_>, script: &Script) -> Result<Vec<StepResul
                 format!("{}/", relative.unwrap_or_default())
             };
             let under = |tree: &BTreeMap<String, Vec<u8>>, roots: &[String]| -> BTreeMap<String, Vec<u8>> {
-                tree.iter().filter(|(p, _)| roots.iter().any(|r| p.starts_with(r))).map(|(p, b)| (p.clone(), b.clone())).collect()
+                tree.iter()
+                    .filter(|(p, _)| roots.iter().any(|r| p.starts_with(r)))
+                    .map(|(p, b)| (p.clone(), b.clone()))
+                    .collect()
             };
             let mut all_roots = Vec::new();
             for project in &report.projects {
@@ -668,11 +675,16 @@ pub fn run(options: &ParityOptions<'_>, script: &Script) -> Result<Vec<StepResul
                 }
             }
             let outside = |tree: &BTreeMap<String, Vec<u8>>| -> BTreeMap<String, Vec<u8>> {
-                tree.iter().filter(|(p, _)| !all_roots.iter().any(|r| p.starts_with(r))).map(|(p, b)| (p.clone(), b.clone())).collect()
+                tree.iter()
+                    .filter(|(p, _)| !all_roots.iter().any(|r| p.starts_with(r)))
+                    .map(|(p, b)| (p.clone(), b.clone()))
+                    .collect()
             };
-            result
-                .problems
-                .extend(tree_diff(&outside(&after), &outside(&before)).into_iter().map(|p| format!("a failing build wrote: {p}")));
+            result.problems.extend(
+                tree_diff(&outside(&after), &outside(&before))
+                    .into_iter()
+                    .map(|p| format!("a failing build wrote: {p}")),
+            );
             let watch_errors = error_texts(&report, &work);
             let clean_errors = error_texts(&clean_report, &clean_root);
             if watch_errors != clean_errors {
@@ -820,7 +832,8 @@ fn apply(dir: &Path, actions: &[Action]) -> Result<Vec<String>, String> {
                 if !current.contains(find.as_str()) {
                     return Err(format!("patch-keep-time: {find:?} is not in {file}"));
                 }
-                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| format!("{file}: {e}"))?;
+                let modified =
+                    std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| format!("{file}: {e}"))?;
                 std::fs::write(&path, current.replacen(find.as_str(), replace, 1))
                     .map_err(|e| format!("{file}: {e}"))?;
                 std::fs::File::options()

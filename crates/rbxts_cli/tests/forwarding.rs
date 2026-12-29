@@ -106,7 +106,11 @@ fn fixture_text(dir: &str, name: &str) -> String {
 /// `ours` as `expected/<name>` has it, with stock's diagnostics (`stock/<name>`).
 fn assert_as_expected(ours: &str, name: &str) {
     assert_eq!(ours, fixture_text("expected", name), "{name}");
-    assert_eq!(diagnostic_headers(ours), diagnostic_headers(&fixture_text("stock", name)), "{name}: stock's diagnostics");
+    assert_eq!(
+        diagnostic_headers(ours),
+        diagnostic_headers(&fixture_text("stock", name)),
+        "{name}: stock's diagnostics"
+    );
 }
 
 #[test]

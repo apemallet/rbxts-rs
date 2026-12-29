@@ -120,11 +120,7 @@ fn own_write(path: &str, own: &Own) -> bool {
 }
 
 /// The events of a burst the rest of the watcher dropped that a recorded input may care about.
-pub(super) fn candidates(
-    dropped: Vec<(String, bool)>,
-    watches: &InputWatches,
-    own: &Own,
-) -> Vec<String> {
+pub(super) fn candidates(dropped: Vec<(String, bool)>, watches: &InputWatches, own: &Own) -> Vec<String> {
     dropped
         .into_iter()
         // a directory's own modification: its entries' events say more

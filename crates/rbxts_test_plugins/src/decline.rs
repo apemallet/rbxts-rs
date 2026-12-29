@@ -170,7 +170,10 @@ impl DeclineInstance {
             let grandparent = node.parent().and_then(|p| p.parent()).map_or(Kind::Unknown, |p| p.kind());
             let line = cx.utf16_pos(node).line + 1;
             for hook in missed {
-                out.push((node, format!("audit {hook}: {:?} in {parent:?} in {grandparent:?} @ {name}:{line}", node.kind())));
+                out.push((
+                    node,
+                    format!("audit {hook}: {:?} in {parent:?} in {grandparent:?} @ {name}:{line}", node.kind()),
+                ));
             }
         }
         for (node, message) in out {
@@ -186,7 +189,9 @@ fn is_value_position(node: P<Node>) -> bool {
         return false;
     }
     let parent = node.parent();
-    if parent.is_some_and(|p| p.kind() == Kind::PropertyAccessExpression && p.as_property_access_expression().name == node) {
+    if parent
+        .is_some_and(|p| p.kind() == Kind::PropertyAccessExpression && p.as_property_access_expression().name == node)
+    {
         return false;
     }
     let mut current = parent;

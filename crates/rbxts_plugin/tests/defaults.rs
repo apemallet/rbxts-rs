@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use rbxts_plugin::erased::{ErasedPart, erase};
 use rbxts_plugin::ts::CompilerOptions;
 use rbxts_plugin::{
-    BuildKind, Cx, EntryKind, FileIndex, FinishBackend, FinishCx, GlobMatcher, Plugin, PluginDiagnostic,
-    SetupCx, Utf16Pos,
+    BuildKind, Cx, EntryKind, FileIndex, FinishBackend, FinishCx, GlobMatcher, Plugin, PluginDiagnostic, SetupCx,
+    Utf16Pos,
 };
 use rbxts_project::{PathTranslator, ProjectData, ProjectOptions, ProjectServices, ProjectSetup};
 use support::mock::{MockCx, MockFinish, MockSetup, fixture, source};
@@ -188,9 +188,7 @@ impl Project {
         };
         let translator = PathTranslator::new(self.text("src"), self.text("out"), None, false, false);
         let compiler_options = CompilerOptions { out_dir: self.text("out"), ..CompilerOptions::default() };
-        ProjectSetup::new(data, translator, &compiler_options, &[], false)
-            .expect("project services")
-            .services
+        ProjectSetup::new(data, translator, &compiler_options, &[], false).expect("project services").services
     }
 }
 

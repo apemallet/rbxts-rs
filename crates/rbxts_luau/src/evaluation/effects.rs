@@ -248,7 +248,10 @@ fn accumulate(node: LuauNode<'_>, result: &mut Effects, pure_constructors: bool)
             }
             return;
         }
-        if pure_constructors && let Expr::PropertyAccess(access) = e && access.facts.is_roblox_constant() {
+        if pure_constructors
+            && let Expr::PropertyAccess(access) = e
+            && access.facts.is_roblox_constant()
+        {
             // an Enum item or a datatype constant: a global's immutable member
             return;
         }

@@ -92,9 +92,8 @@ impl PluginInstance for LiveInstance {
         }
         let callee = node.expression().expect("a call has a callee");
         let name = if callee.kind() == Kind::Identifier { cx.source_text(callee) } else { "" };
-        let count = |cx: &Cx<'_>| {
-            node.arguments().first().and_then(|&a| cx.source_text(a).parse::<usize>().ok()).unwrap_or(1)
-        };
+        let count =
+            |cx: &Cx<'_>| node.arguments().first().and_then(|&a| cx.source_text(a).parse::<usize>().ok()).unwrap_or(1);
         let value = match name {
             "probeLive" => {
                 mark(cx);

@@ -29,8 +29,7 @@ struct Mark {
 /// The marks of one Luau file, measured; `Err` when Luau refuses the file.
 fn measure(file: &str, luau: &str) -> Result<Vec<Mark>, String> {
     // a `--!optimize` directive would override the level
-    let source: String =
-        luau.lines().filter(|line| !line.starts_with("--!")).flat_map(|line| [line, "\n"]).collect();
+    let source: String = luau.lines().filter(|line| !line.starts_with("--!")).flat_map(|line| [line, "\n"]).collect();
     let functions = rbxts_luau_check::debug_locals(&source, 0, 2).map_err(|e| format!("{}: {}", e.line, e.message))?;
     let mut marks = Vec::new();
     for locals in &functions {
@@ -126,9 +125,9 @@ type Counts = (u32, u32);
 const KNOWN_GAPS: &[(&str, Counts, Counts)] = &[("stockfix/forOfOrder.luau", (3, 6), (5, 8))];
 
 fn known_gap(mark: &Mark) -> bool {
-    KNOWN_GAPS.iter().any(|&(file, expected, measured)| {
-        mark.file == file && mark.expected == expected && mark.measured == measured
-    })
+    KNOWN_GAPS
+        .iter()
+        .any(|&(file, expected, measured)| mark.file == file && mark.expected == expected && mark.measured == measured)
 }
 
 /// A copy of a fixture project (all but `expected*`) with `node_modules` linked in.
