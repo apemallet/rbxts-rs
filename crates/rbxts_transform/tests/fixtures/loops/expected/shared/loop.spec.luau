@@ -712,10 +712,8 @@ return function()
 		if missing == nil then
 			missing = 2
 		end
-		local _array = {}
-		local _length = #_array
-		table.move(bounds, 1, #bounds, _length + 1, _array)
-		local spread = _array[1]
+		local _binding_1 = table.clone(bounds)
+		local spread = _binding_1[1]
 		local values = {}
 		do
 			local i = 0

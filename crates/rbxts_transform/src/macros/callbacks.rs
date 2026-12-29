@@ -1,7 +1,7 @@
-//! rbxts-rs: the function written as the callback of an array method (`list.map((item) => item.price)`). roblox-ts stores
-//! it and calls it for every item with the item, its index and the list. Here it is only given what it takes, and a
-//! small one becomes the body of the loop: half the time in Studio and up to 40 % less in a live game, whose Luau
-//! inlines small functions itself but still makes the function each time. A longer one gains nothing there.
+//! rbxts-rs: the function written as the callback of a list, set or map (`list.map((item) => item.price)`). roblox-ts
+//! stores it and calls it for every item with the item, its index and the list. Here it is only given what it takes, and
+//! a small one becomes the body of the loop: up to half the time in a live game, most for short lists. Luau inlines small
+//! functions there itself, but still makes the function each time. A longer one gains nothing.
 
 use rbxts_luau::evaluation::node::{LuauNode, for_each_child};
 use rbxts_luau::{
@@ -15,8 +15,9 @@ use crate::util::evaluation::substitute::substitute_stmt;
 use crate::util::offset::offset;
 use crate::util::wrap_expression_statement::wrap_expression_statement;
 
-/// The methods whose expansion is a loop `for k, v in list` that calls the callback first, with `(v, k - 1, list)`.
-const LOOPS: [&str; 8] = [
+/// The methods whose expansion is a loop that calls the callback first: `for k, v in list` with `(v, k - 1, list)`,
+/// `for k, v in map` with `(v, k, map)` and `for v in set` with `(v, v, set)`.
+const LOOPS: [&str; 10] = [
     "ReadonlyArray.every",
     "ReadonlyArray.filter",
     "ReadonlyArray.find",
@@ -25,13 +26,24 @@ const LOOPS: [&str; 8] = [
     "ReadonlyArray.map",
     "ReadonlyArray.mapFiltered",
     "ReadonlyArray.some",
+    "ReadonlyMap.forEach",
+    "ReadonlySet.forEach",
 ];
+
+/// What the loop of a method goes over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Over {
+    Array,
+    Map,
+    Set,
+}
 
 /// The largest callback, in nodes of the syntax tree, that becomes the body of its loop.
 const SMALL: usize = 40;
 
 /// A callback that is written into the loop: it stands for `id` until the loop is there.
 pub struct InlineCallback {
+    over: Over,
     id: TemporaryIdentifier,
     function: FunctionExpression,
 }
@@ -46,17 +58,25 @@ pub fn argument_count(method: &str, callback: &Expr) -> Option<usize> {
     }
 }
 
-/// Takes a small callback out of the macro's operands, for [`InlineCallback::write`] once the macro is expanded.
-pub fn take_small(callback: &mut Expr) -> Option<InlineCallback> {
+/// Takes a small callback out of the operands of the macro `method`, for [`InlineCallback::write`] once the macro is
+/// expanded.
+pub fn take_small(method: &str, callback: &mut Expr) -> Option<InlineCallback> {
     let Expr::Function(function) = &*callback else { return None };
-    if function.parameters.len() > 2 || !is_small(function) {
+    let over = match method.split('.').next() {
+        Some("ReadonlyMap") => Over::Map,
+        Some("ReadonlySet") => Over::Set,
+        _ => Over::Array,
+    };
+    // the second one of a set is the first again
+    let most = if over == Over::Set { 1 } else { 2 };
+    if function.parameters.len() > most || !is_small(function) {
         return None;
     }
     let id = temp_id("callback");
     let mut stand_in = Expr::TemporaryIdentifier(id.clone());
     mark_constant_reference(&mut stand_in);
     let Expr::Function(function) = std::mem::replace(callback, stand_in) else { unreachable!() };
-    Some(InlineCallback { id, function: *function })
+    Some(InlineCallback { over, id, function: *function })
 }
 
 /// Whether the function can stand in a loop: small, with no `return` but the last statement, and with parameters that
@@ -153,10 +173,8 @@ impl InlineCallback {
             _ => None,
         });
         let the_loop = the_loop.expect("the macro calls its callback in a loop");
-        let [AnyIdentifier::Temporary(key), AnyIdentifier::Temporary(value)] = &the_loop.ids[..] else {
-            panic!("the loop has a key and a value");
-        };
-        let (key, value) = (key.clone(), value.clone());
+        let Some(AnyIdentifier::Temporary(value)) = the_loop.ids.last() else { panic!("the loop has a value") };
+        let value = value.clone();
         let FunctionExpression { parameters, statements: mut body, .. } = self.function;
         let result = match body.last() {
             Some(Stmt::Return(_)) => match body.pop() {
@@ -173,16 +191,24 @@ impl InlineCallback {
             for statement in &mut the_loop.statements {
                 substitute_stmt(statement, &replacements);
             }
-            the_loop.ids[1] = item;
+            *the_loop.ids.last_mut().expect("the loop has a value") = item;
         }
-        if let Some(index) = parameters.next() {
-            body.insert(0, create::local(index, Some(offset(key.clone().into(), -1.0))));
+        if let Some(second) = parameters.next() {
+            match &the_loop.ids[0] {
+                AnyIdentifier::Temporary(key) if self.over == Over::Array => {
+                    body.insert(0, create::local(second, Some(offset(key.clone().into(), -1.0))));
+                }
+                _ => the_loop.ids[0] = second,
+            }
         }
 
         let first = &mut the_loop.statements[0];
         if matches!(first, Stmt::Call(_)) {
             the_loop.statements.remove(0);
-            body.extend(result.filter(|result| *result != Expr::Nil).into_iter().flat_map(wrap_expression_statement));
+            // `map.set(k, v)` ends in the map, which nothing takes
+            let does_nothing =
+                |value: &Expr| matches!(value, Expr::Nil | Expr::Identifier(_) | Expr::TemporaryIdentifier(_));
+            body.extend(result.filter(|result| !does_nothing(result)).into_iter().flat_map(wrap_expression_statement));
         } else {
             *call_in(first, id).expect("the call found above") = result.unwrap_or(Expr::Nil);
             if let Stmt::If(branch) = first {
@@ -192,12 +218,14 @@ impl InlineCallback {
         body.append(&mut the_loop.statements);
         the_loop.statements = body;
 
-        let mut uses_key = false;
-        for statement in &the_loop.statements {
-            find_id(LuauNode::Stmt(statement), key.id, &mut uses_key);
-        }
-        if !uses_key {
-            the_loop.ids[0] = create::any_id("_");
+        if let [AnyIdentifier::Temporary(key), _] = &the_loop.ids[..] {
+            let mut uses_key = false;
+            for statement in &the_loop.statements {
+                find_id(LuauNode::Stmt(statement), key.id, &mut uses_key);
+            }
+            if !uses_key {
+                the_loop.ids[0] = create::any_id("_");
+            }
         }
     }
 }

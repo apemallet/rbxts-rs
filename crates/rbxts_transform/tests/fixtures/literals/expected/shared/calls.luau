@@ -28,10 +28,7 @@ print(unpack(arr))
 local function forward(...)
 	local args = { ... }
 	take(unpack(args))
-	local _array_3 = {}
-	local _length_3 = #_array_3
-	table.move(args, 1, #args, _length_3 + 1, _array_3)
-	return _array_3
+	return table.clone(args)
 end
 return {
 	forward = forward,

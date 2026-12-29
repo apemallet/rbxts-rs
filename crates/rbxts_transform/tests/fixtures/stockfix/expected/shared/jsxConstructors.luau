@@ -184,10 +184,7 @@ local function throwingRange()
 	end, function(e)
 		table.insert(log, "threw")
 	end)
-	local _array = {}
-	local _length = #_array
-	table.move(log, 1, #log, _length + 1, _array)
-	return _array
+	return table.clone(log)
 end
 local function throwingHex()
 	table.clear(log)
@@ -204,10 +201,7 @@ local function throwingHex()
 	end, function(e)
 		table.insert(log, "threw")
 	end)
-	local _array = {}
-	local _length = #_array
-	table.move(log, 1, #log, _length + 1, _array)
-	return _array
+	return table.clone(log)
 end
 -- `Rect.new` with one argument (its types allow it) throws "Invalid number of arguments: 1", and `Ray.new` with an
 -- explicit `nil` throws (an argument whose type includes `undefined` compiles to exactly that): both before the
@@ -227,10 +221,7 @@ local function throwingRect(min)
 	end, function(e)
 		table.insert(log, "threw")
 	end)
-	local _array = {}
-	local _length = #_array
-	table.move(log, 1, #log, _length + 1, _array)
-	return _array
+	return table.clone(log)
 end
 local noDirection = nil
 local function throwingRay(origin)
@@ -248,10 +239,7 @@ local function throwingRay(origin)
 	end, function(e)
 		table.insert(log, "threw")
 	end)
-	local _array = {}
-	local _length = #_array
-	table.move(log, 1, #log, _length + 1, _array)
-	return _array
+	return table.clone(log)
 end
 -- two defined arguments never throw: the attribute commutes with the children, as before
 local function pureRect(min, max)
@@ -263,10 +251,7 @@ local function pureRect(min, max)
 	React.createElement("frame", {
 		Rect = Rect.new(min, max),
 	}, _result)
-	local _array = {}
-	local _length = #_array
-	table.move(log, 1, #log, _length + 1, _array)
-	return _array
+	return table.clone(log)
 end
 return {
 	pureChild = pureChild,

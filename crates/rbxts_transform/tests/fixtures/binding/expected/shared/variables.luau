@@ -122,17 +122,15 @@ local b1 = arr[2]
 local b3 = arr[4]
 local c0 = arr[1]
 local cRest = table.move(arr, 2, #arr, 1, {})
-local _array = {}
-local _length = #_array
-table.move(arr, 1, #arr, _length + 1, _array)
-local e0 = _array[1]
-local _binding_4 = pair()
-local t0 = _binding_4[1]
-local t1 = _binding_4[2]
-local _binding_5, _binding_6 = pair(), arr
-local p0 = _binding_5[1]
-local p1 = _binding_5[2]
-local q0 = _binding_6[1]
+local _binding_4 = table.clone(arr)
+local e0 = _binding_4[1]
+local _binding_5 = pair()
+local t0 = _binding_5[1]
+local t1 = _binding_5[2]
+local _binding_6, _binding_7 = pair(), arr
+local p0 = _binding_6[1]
+local p1 = _binding_6[2]
+local q0 = _binding_7[1]
 -- LuaTuple calls and array literals declare all names at once
 local u0, u1, u2 = luaTuple()
 local v0, _2, v2 = luaTuple()
@@ -140,19 +138,19 @@ if v2 == nil then
 	v2 = false
 end
 local w0, w1 = 1, 2
-local x0, _binding_7 = arr[1], arr
+local x0, _binding_8 = arr[1], arr
 if x0 == nil then
 	x0 = 3
 end
-if _binding_7 == nil then
-	_binding_7 = { 4 }
+if _binding_8 == nil then
+	_binding_8 = { 4 }
 end
-local x1 = _binding_7[1]
-local y0, _binding_8 = 1, config
-local y1 = _binding_8.name
-local _binding_9 = { 1, 2, 3 }
-local z0 = _binding_9[1]
-local zRest = table.move(_binding_9, 2, #_binding_9, 1, {})
+local x1 = _binding_8[1]
+local y0, _binding_9 = 1, config
+local y1 = _binding_9.name
+local _binding_10 = { 1, 2, 3 }
+local z0 = _binding_10[1]
+local zRest = table.move(_binding_10, 2, #_binding_10, 1, {})
 print(alpha, renamed, exports.firstLet, exports.secondLet, exports.gamma, name, configName, size, whole, n2, s2, inner, l1, l3, spaced, seven)
 print(restName, others, everything, oneKey, twoKeys, remaining, viaConst, viaCall, afterComputed)
 print(a0, a1, b1, b3, c0, cRest, e0, t0, t1, p0, p1, q0, u0, u1, u2, v0, v2, w0, w1, x0, x1, y0, y1, z0, zRest)
