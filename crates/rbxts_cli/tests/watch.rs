@@ -118,20 +118,28 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
 
     // a burst of three writes inside the debounce: one rebuild
     let c = root.join("src/shared/c.ts");
+    let burst = std::time::Instant::now();
     for text in ["Map<string, number>", "Map<string, boolean>", "Map<string, string>"] {
         std::fs::write(&c, format!("export interface Inner {{\n\ta: {text};\n}}\n\nexport const cValue = 1;\n"))
             .unwrap();
         std::thread::sleep(Duration::from_millis(20));
     }
-    let end = watcher.build_end(1);
+    let burst = burst.elapsed();
+    let mut end = watcher.build_end(1);
+    if burst < Duration::from_millis(100) {
+        watcher.assert_quiet(Duration::from_millis(500));
+    } else if let Some(last) = watcher.settle() {
+        // a busy machine paused between the writes: the ones after the debounce get builds of their own
+        end = last;
+    }
+    let generation = end["gen"].as_u64().unwrap();
     assert_eq!(end["ok"], true, "{end}");
     let d = std::fs::read_to_string(root.join("out/shared/d.luau")).unwrap();
     assert!(d.contains("ReadonlyMap.size"), "D was rebuilt with Inner.a a map:\n{d}");
-    watcher.assert_quiet(Duration::from_millis(500));
 
     // a rename: the old output goes, the new one comes
     std::fs::rename(root.join("src/shared/importer.ts"), root.join("src/shared/importer2.ts")).unwrap();
-    let end = watcher.build_end(2);
+    let end = watcher.build_end(generation + 1);
     assert_eq!(end["ok"], true, "{end}");
     assert!(!root.join("out/shared/importer.luau").exists());
     assert!(root.join("out/shared/importer2.luau").is_file());
@@ -143,7 +151,7 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
         "import { A } from \"./b\";\n\nexport function sizeOf(value: A) {\n\treturn value.x.a.sizee();\n}\n",
     )
     .unwrap();
-    let end = watcher.build_end(3);
+    let end = watcher.build_end(generation + 2);
     assert_eq!(end["ok"], false, "{end}");
     assert_eq!(std::fs::read_to_string(root.join("out/shared/d.luau")).unwrap(), before);
     std::fs::write(
@@ -151,7 +159,7 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
         "import { A } from \"./b\";\n\nexport function sizeOf(value: A) {\n\treturn value.x.a.size() + 1;\n}\n",
     )
     .unwrap();
-    let end = watcher.build_end(4);
+    let end = watcher.build_end(generation + 3);
     assert_eq!(end["ok"], true, "{end}");
     assert!(std::fs::read_to_string(root.join("out/shared/d.luau")).unwrap().contains("+ 1"));
     drop(watcher);
