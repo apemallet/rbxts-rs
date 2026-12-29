@@ -15,7 +15,7 @@ use tsrs_tsoptions::{CompilerOptionsValue, parse_config_file_text_to_json};
 use crate::nodepath;
 use crate::path_translator::PathTranslator;
 use crate::read_log::{ReadLog, Seen, recorded, recording};
-use crate::rojo::{NetworkType, RbxPath, RojoError, RojoResolver, js_object_keys};
+use crate::rojo::{NetworkType, ROJO_DEFAULT_NAME, RbxPath, RojoError, RojoResolver, js_object_keys};
 
 const NODE_MODULES: &str = "node_modules";
 const RBXTS_SCOPE: &str = "@rbxts";
@@ -539,8 +539,9 @@ pub fn create_project_data_recorded(
     reads: Option<&ReadLog>,
 ) -> Result<ProjectData, ProjectError> {
     let project_path = nodepath::dirname(tsconfig_path).to_owned();
-    let pkg_json_path = find_package_json_recorded(&project_path, reads)
-        .ok_or_else(|| ProjectError::new("Unable to find package.json"))?;
+    let pkg_json_path = find_package_json_recorded(&project_path, reads).ok_or_else(|| {
+        ProjectError::new(format!("Unable to find a package.json in \"{project_path}\" or in a folder above it."))
+    })?;
 
     // a package.json that cannot be read or parsed means "not a package"
     let text = fs::read_to_string(&pkg_json_path).ok();
@@ -853,6 +854,71 @@ pub fn create_node_modules_path_mapping_recorded(
     Ok(mapping)
 }
 
+/// `validateDeploymentPaths`: the clean deletes what a build doesn't write, so no file of the user's that the build
+/// needs may be in the output directories `outputs`: the Rojo project, and with `--noInclude` the runtime folder.
+pub fn validate_deployment_paths(outputs: &[String], data: &ProjectData, copies_include: bool) -> Result<(), String> {
+    let outputs: Vec<String> = outputs.iter().map(|root| resolve_project_path(root)).collect();
+    let validate = |path: &str, what: &str| {
+        let resolved = resolve_project_path(path);
+        if outputs.iter().any(|root| is_path_descendant_of(&resolved, root)) {
+            return Err(format!(
+                "Move {what} \"{path}\" outside all compiler output directories (outDir and declarationDir)."
+            ));
+        }
+        Ok(())
+    };
+    if let Some(rojo) = &data.rojo_config_path {
+        validate(rojo, "the selected Rojo project")?;
+    }
+    if !copies_include {
+        validate(&data.options.include_path, "the --noInclude runtime folder (includePath)")?;
+    }
+    Ok(())
+}
+
+/// `resolveProjectPath`: the real path, also of a file that isn't there yet (its nearest folder's, then the rest).
+fn resolve_project_path(path: &str) -> String {
+    match fs::canonicalize(path) {
+        Ok(real) => real.to_string_lossy().into_owned(),
+        Err(_) => match nodepath::dirname(path) {
+            parent if parent == path => path.to_owned(),
+            parent => nodepath::join(&[&resolve_project_path(parent), nodepath::basename(path)]),
+        },
+    }
+}
+
+/// A game or model without a Rojo project file.
+fn no_rojo_project(data: &ProjectData) -> String {
+    format!(
+        "There is no Rojo project file in \"{}\".\nSuggestion: Create a \"{ROJO_DEFAULT_NAME}\" there, or give the path \
+         of yours with --rojo. Only packages, which have a scope in their name (\"@scope/name\"), do without one.",
+        data.project_path
+    )
+}
+
+/// Where the Rojo project `rojo` puts the runtime library, which every script has to reach.
+fn get_runtime_lib_rbx_path(resolver: &RojoResolver, rojo: &str, include_path: &str) -> Result<RbxPath, String> {
+    let include = nodepath::relative(nodepath::dirname(rojo), include_path).replace('\\', "/");
+    let mount = format!("\"include\": {{ \"$path\": \"{include}\" }}");
+    let Some(path) = resolver.get_rbx_path_from_file_path(&nodepath::join(&[include_path, "RuntimeLib.lua"])) else {
+        return Err(format!(
+            "The Rojo project \"{rojo}\" is missing the folder \"{include_path}\", which holds the runtime \
+             library.\nSuggestion: Add {mount} to ReplicatedStorage, or change the folder with --includePath."
+        ));
+    };
+    let reason = match resolver.get_network_type(&path) {
+        NetworkType::Server => "clients can't reach",
+        NetworkType::Client => "the server can't reach",
+        NetworkType::Unknown if resolver.is_isolated(&path) => "scripts in other places can't reach",
+        NetworkType::Unknown => return Ok(path),
+    };
+    Err(format!(
+        "The Rojo project \"{rojo}\" puts the runtime library in {}, which {reason}.\nSuggestion: Move {mount} to \
+         ReplicatedStorage.",
+        path[..path.len() - 1].join(".")
+    ))
+}
+
 /// roblox-ts's `isPathDescendantOf` (Shared): inside `dir_path`, on the same root.
 pub fn is_path_descendant_of(file_path: &str, dir_path: &str) -> bool {
     matches!(nodepath::relation(dir_path, file_path), nodepath::Relation::Same | nodepath::Relation::Inside { .. })
@@ -1069,19 +1135,13 @@ impl ProjectSetup {
 
         let mut runtime_lib_rbx_path = None;
         let mut fatal = None;
-        if project_type != ProjectType::Package && data.rojo_config_path.is_none() {
-            fatal = Some("Non-package projects must have a Rojo project file!");
-        } else if project_type != ProjectType::Package {
-            let runtime_lib = nodepath::join(&[&data.options.include_path, "RuntimeLib.lua"]);
-            match rojo_resolver.get_rbx_path_from_file_path(&runtime_lib) {
-                None => fatal = Some("Rojo project contained no data for include folder!"),
-                Some(path) if rojo_resolver.get_network_type(&path) != NetworkType::Unknown => {
-                    fatal = Some("Runtime library cannot be in a server-only or client-only container!");
-                }
-                Some(path) if rojo_resolver.is_isolated(&path) => {
-                    fatal = Some("Runtime library cannot be in an isolated container!");
-                }
-                Some(path) => runtime_lib_rbx_path = Some(path),
+        if project_type != ProjectType::Package {
+            match &data.rojo_config_path {
+                None => fatal = Some(no_rojo_project(&data)),
+                Some(rojo) => match get_runtime_lib_rbx_path(&rojo_resolver, rojo, &data.options.include_path) {
+                    Ok(path) => runtime_lib_rbx_path = Some(path),
+                    Err(message) => fatal = Some(message),
+                },
             }
         }
 
@@ -1100,7 +1160,7 @@ impl ProjectSetup {
             packages: Default::default(),
             project_reference_paths: HashMap::new(),
         };
-        Ok(ProjectSetup { services, diagnostics, fatal: fatal.map(str::to_owned) })
+        Ok(ProjectSetup { services, diagnostics, fatal })
     }
 }
 

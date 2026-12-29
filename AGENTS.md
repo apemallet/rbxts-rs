@@ -1,14 +1,15 @@
 # rbxts-rs
 
-The roblox-ts compiler rewritten in Rust: TypeScript to Luau, many times faster. The README says what it aims for,
+A TypeScript to Luau compiler for Roblox in Rust, a descendant of roblox-ts. The README says what it aims for,
 [`docs/internals.md`](docs/internals.md) how it works and where everything is.
 
 ## Rules
 
-- **The same Luau as roblox-ts.** A project has to be able to switch over, and back. Differ only to fix a bug of
-  roblox-ts, and list it in `docs/differences.md`.
-- **A change of behaviour comes with a test that fails without it.** The expected Luau of a fixture is what roblox-ts
-  writes, not a copy of our own output, except for a listed difference or a feature that roblox-ts doesn't have.
+- **roblox-ts projects have to keep working.** The Luau does what roblox-ts's does. Differ where that makes games
+  faster, errors clearer or fixes a bug, and list it in `docs/differences.md`.
+- **A change of behaviour comes with a test that fails without it.** `RBXTS_RS_FIXTURE_UPDATE=1` writes the expected
+  Luau of the fixtures again. Read that diff, and compare with roblox-ts's output where you didn't mean to differ.
+- **Faster Luau is measured in Roblox** before it goes in, not guessed.
 - **Windows, macOS and Linux.** Mind paths, letter case, links and file events. Tests make their folders in
   `rbxts_test_support::temp_dir()`.
 - **Fix a flaky test, don't run it again.** With watch mode it can be a real bug.

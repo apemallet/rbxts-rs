@@ -5,8 +5,8 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/apemallet/rbxts-rs/ci.yml?branch=main&label=CI)](https://github.com/apemallet/rbxts-rs/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/apemallet/rbxts-rs)](LICENSE)
 
-The [roblox-ts](https://github.com/roblox-ts/roblox-ts) compiler rewritten in Rust. Same TypeScript, same `rbxtsc`
-command and same Luau output, many times faster.
+A TypeScript to Luau compiler for Roblox, written in Rust. A descendant of
+[roblox-ts](https://github.com/roblox-ts/roblox-ts) with the same `rbxtsc` command, many times faster.
 
 | A game with 1,410 output files | roblox-ts | rbxts-rs |
 | --- | --- | --- |
@@ -18,8 +18,9 @@ Type checking uses [tsrs](https://github.com/oxc-project/tsrs), the Rust port of
 
 ## Project goals
 
-- **Same output as roblox-ts.** Differences are all bug fixes, all of which can be seen in
+- **Compatible with roblox-ts projects.** Switching over takes a few lines, and every difference is in
   [this list](docs/differences.md).
+- **Better than roblox-ts where possible:** faster builds, faster Luau, clearer errors and fewer bugs.
 - **Simple installation** on Windows, macOS and Linux.
 - **Support for npm, pnpm and Bun**, including [workspaces](docs/workspaces.md).
 - **Active maintenance.** Bug reports and requests are welcome in the

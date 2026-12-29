@@ -173,8 +173,12 @@ fn no_copy_for_packages_or_no_include() {
     assert_eq!(fixture.files("out"), ["server/main.server.luau", "shared/greet.luau"]);
 
     // an explicit type wins over package.json, as in roblox-ts (a model then needs its Rojo file)
-    let (code, stdout) = fixture.build(&["--type", "model"]);
-    assert_eq!((code, stdout), (1, text_error("Non-package projects must have a Rojo project file!")));
+    let expected = format!(
+        "There is no Rojo project file in \"{}\".\nSuggestion: Create a \"default.project.json\" there, or give the \
+         path of yours with --rojo. Only packages, which have a scope in their name (\"@scope/name\"), do without one.",
+        fixture.game.display()
+    );
+    assert_eq!(fixture.build(&["--type", "model"]), (1, text_error(&expected)));
     assert!(fixture.files("include").is_empty(), "a failed build writes nothing (rbxts-rs)");
 }
 
@@ -182,9 +186,14 @@ fn no_copy_for_packages_or_no_include() {
 fn include_path_and_rojo_options() {
     let Some(node_modules) = node_modules() else { return };
     let fixture = Fixture::new("paths", &node_modules);
-    // an include folder the Rojo project does not map: roblox-ts's error, and nothing written
-    let (code, stdout) = fixture.build(&["-i", "runtime"]);
-    assert_eq!((code, stdout), (1, text_error("Rojo project contained no data for include folder!")));
+    // an include folder the Rojo project does not map: an error, and nothing written
+    let expected = format!(
+        "The Rojo project \"{}\" is missing the folder \"{}\", which holds the runtime library.\nSuggestion: Add \
+         \"include\": {{ \"$path\": \"runtime\" }} to ReplicatedStorage, or change the folder with --includePath.",
+        fixture.game.join("default.project.json").display(),
+        fixture.game.join("runtime").display()
+    );
+    assert_eq!(fixture.build(&["-i", "runtime"]), (1, text_error(&expected)));
     assert!(fixture.files("runtime").is_empty() && fixture.files("out").is_empty());
 
     let project = std::fs::read_to_string(fixture.game.join("default.project.json")).unwrap();
@@ -196,6 +205,72 @@ fn include_path_and_rojo_options() {
     assert_eq!(fixture.build(&["-i", "runtime", "--rojo", "alt.project.json"]), (0, String::new()));
     assert_eq!(fixture.files("runtime"), ["Promise.luau", "RuntimeLib.luau"]);
     assert!(fixture.files("include").is_empty());
+}
+
+/// A runtime library in a place that not every script reaches: where it is, and what to move.
+#[test]
+fn a_runtime_library_out_of_reach_is_an_error() {
+    let Some(node_modules) = node_modules() else { return };
+    let fixture = Fixture::new("reach", &node_modules);
+    let rojo = fixture.game.join("default.project.json");
+    let project = std::fs::read_to_string(&rojo).unwrap();
+    for (service, reason) in [
+        ("ServerStorage", "clients can't reach"),
+        ("StarterGui", "the server can't reach"),
+        ("PluginDebugService", "scripts in other places can't reach"),
+    ] {
+        std::fs::write(&rojo, project.replace("ReplicatedStorage", service)).unwrap();
+        let expected = format!(
+            "The Rojo project \"{}\" puts the runtime library in {service}.rbxts_include, which {reason}.\nSuggestion: \
+             Move \"include\": {{ \"$path\": \"include\" }} to ReplicatedStorage.",
+            rojo.display()
+        );
+        assert_eq!(fixture.build(&[]), (1, text_error(&expected)));
+    }
+}
+
+/// The output directory is cleaned after a build, so nothing in it may be the user's: not the Rojo project, not the
+/// runtime folder they keep themselves, and no link to somewhere else.
+#[test]
+fn what_the_clean_would_delete_is_an_error() {
+    let Some(node_modules) = node_modules() else { return };
+    let fixture = Fixture::new("deployment", &node_modules);
+    let project = std::fs::read_to_string(fixture.game.join("default.project.json")).unwrap();
+    std::fs::create_dir_all(fixture.game.join("out/include")).unwrap();
+
+    let inside = fixture.game.join("out").join("game.project.json");
+    std::fs::write(&inside, project.replace("out/", "").replace("\"include\"", "\"../include\"")).unwrap();
+    let outside = |what: &str, path: &Path| {
+        let path = path.display();
+        text_error(&format!(
+            "Move {what} \"{path}\" outside all compiler output directories (outDir and declarationDir)."
+        ))
+    };
+    let expected = outside("the selected Rojo project", &inside);
+    assert_eq!(fixture.build(&["--rojo", "out/game.project.json"]), (1, expected));
+    std::fs::remove_file(&inside).unwrap();
+
+    let include = fixture.game.join("out").join("include");
+    std::fs::write(include.join("RuntimeLib.luau"), "return {}\n").unwrap();
+    std::fs::write(
+        fixture.game.join("default.project.json"),
+        project.replace("\"$path\": \"include\"", "\"$path\": \"out/include\""),
+    )
+    .unwrap();
+    let expected = outside("the --noInclude runtime folder (includePath)", &include);
+    assert_eq!(fixture.build(&["--noInclude", "-i", "out/include"]), (1, expected));
+    // a runtime folder the build writes itself can be there
+    assert_eq!(fixture.build(&["-i", "out/include"]), (0, String::new()));
+
+    let linked = fixture.game.join("out").join("linked");
+    std::fs::create_dir_all(fixture.root.join("elsewhere")).unwrap();
+    rbxts_test_support::link_dir(&linked, &fixture.root.join("elsewhere"));
+    let expected = text_error(&format!(
+        "Remove the symbolic link or junction \"{}\" from the compiler output (outDir or declarationDir) before building.",
+        linked.display()
+    ));
+    assert_eq!(fixture.build(&["-i", "out/include"]), (1, expected));
+    rbxts_test_support::unlink_dir(&linked);
 }
 
 #[test]

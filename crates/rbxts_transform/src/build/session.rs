@@ -1333,7 +1333,7 @@ impl<'p> BuildSession<'p> {
         report.project_files = files.len();
         // the output set and its errors before anything is compiled or written, as roblox-ts's getProjectOutputs
         // runs before compileFiles: two inputs emitting to one output, or an output root holding sources, write nothing
-        let mut project_outputs = match self.project_outputs(&loaded, &files) {
+        let mut project_outputs = match listing.check_links().and_then(|()| self.project_outputs(&loaded, &files)) {
             Ok(outputs) => outputs,
             Err(message) => {
                 report.fatal.push(message);
