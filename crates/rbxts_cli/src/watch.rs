@@ -51,7 +51,8 @@
 //!   build started that way starts no other, unless it lost a state file itself
 //!   ([`BuildSummary::lost_state_files`]: deleted or edited since the last commit, by someone else, so no loop).
 //! - **Debounce.** Trailing, 100 ms as roblox-ts: each event restarts the wait, and the paths of one burst become
-//!   one rebuild. A rename is its two paths (the session sees a deletion and an addition).
+//!   one rebuild. Events that no path rule could take in neither start nor restart it ([`Watched::may_count`]): the
+//!   folders above the project are watched for a `node_modules` appearing, and can be busy for good. A rename is its two paths (the session sees a deletion and an addition).
 //! - **Errors.** A panic in a rebuild is reported and the session starts over with a clean build; the watcher
 //!   keeps running.
 //! - **`--events json`:** one JSON line per build on stdout: `{"event":"build-start","gen":N,"changes":[…]}` and
@@ -627,6 +628,27 @@ impl Watched {
         if is_dir(dir) {
             self.flat.insert(dir.to_owned());
         }
+    }
+
+    /// Whether [`relevant`] or a recorded input could take in an event at `path_key`, judged by the path alone (the
+    /// disk is not looked at while a burst runs, see [`collect`]).
+    fn may_count(&self, path_key: &str) -> bool {
+        let parent = nodepath::dirname(path_key);
+        let listed = |dirs: &FxHashSet<String>| dirs.contains(path_key) || dirs.contains(parent);
+        let below = |roots: &[String]| roots.iter().any(|root| is_under(path_key, root));
+        self.config_inputs.contains(path_key)
+            || self.state_files.contains_key(path_key)
+            || self.anchors.contains(path_key)
+            || listed(&self.module_dirs)
+            || listed(&self.plugin_package_dirs)
+            || listed(&self.open_dirs)
+            || parent == self.project_dir
+            || below(&self.root_keys)
+            || below(&self.include_sources)
+            || below(&self.rojo_dirs)
+            || below(&self.ignored_roots)
+            || self.in_package(path_key)
+            || self.inputs.is_candidate(path_key)
     }
 
     /// Whether a path key is in a package directory.
@@ -1354,9 +1376,11 @@ fn watch(
         // paths that changed before their directory was watched (already judged) start a rebuild of their own
         let mut burst = None;
         let mut paths: Vec<String> = if stale.is_empty() {
-            let Some((events, first)) = collect(&receiver) else { return 0 };
-            let events: Vec<(String, bool)> =
-                events.into_iter().map(|(p, modify)| (subscriptions.spelled(p), modify)).collect();
+            let collected = collect(&receiver, |path| {
+                let path = subscriptions.spelled(path);
+                watched.current().may_count(&key(&path)).then_some(path)
+            });
+            let Some((events, first)) = collected else { return 0 };
             let filter = Instant::now();
             // a directory watched from now on is compared with the disk from here (the answers below read it)
             let since = SystemTime::now();
@@ -1415,25 +1439,34 @@ fn watch(
     }
 }
 
-/// Waits for an event, then for the burst to end (each event restarts the wait); the paths of the burst, sorted,
-/// each flagged when all its events were modifications of an existing directory (see [`relevant`]). A directory
+/// Waits for an event that may count, then for the burst to end (each such event restarts the wait); the paths of the
+/// burst as `counted` spells them (`None` for a path that cannot count: its event is dropped), sorted, each flagged when all its events were modifications of an existing directory (see [`relevant`]). A directory
 /// created, moved in or renamed is a plain event (on Windows a directory moved in is one event for the directory).
 /// Whether a path is a directory is looked at once the burst ended, not while it runs: opening a directory being
 /// deleted leaves it pending deletion while the handle is open, and the deleting tool (`npm`, `rm -rf`) failing
 /// on it with EPERM. `None` when the watcher stopped.
-fn collect(receiver: &Receiver<notify::Result<Event>>) -> Option<(Vec<(String, bool)>, Instant)> {
+fn collect(
+    receiver: &Receiver<notify::Result<Event>>,
+    counted: impl Fn(String) -> Option<String>,
+) -> Option<(Vec<(String, bool)>, Instant)> {
     let mut paths: BTreeMap<String, bool> = BTreeMap::new();
+    // adds what an event says to the burst; whether it says anything
     let add = |event: notify::Result<Event>, paths: &mut BTreeMap<String, bool>| match event {
         _ if debug() && {
             eprintln!("[rbxtsc watch] event {event:?}");
             false
-        } => {}
+        } =>
+        {
+            false
+        }
         // events were lost (an overflowing buffer): everything may have changed
         Err(_) => {
             paths.insert(RESCAN.to_owned(), false);
+            true
         }
         Ok(event) if event.need_rescan() => {
             paths.insert(RESCAN.to_owned(), false);
+            true
         }
         Ok(event) if !matches!(event.kind, EventKind::Access(_)) => {
             let modify = matches!(
@@ -1441,18 +1474,29 @@ fn collect(receiver: &Receiver<notify::Result<Event>>) -> Option<(Vec<(String, b
                 EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Metadata(_) | ModifyKind::Other)
             );
             // a path's flag: every event of it so far was a modification
-            for path in event.paths {
-                let entry = paths.entry(path_text(&path)).or_insert(modify);
+            let mut counts = false;
+            for path in event.paths.iter().filter_map(|path| counted(path_text(path))) {
+                let entry = paths.entry(path).or_insert(modify);
                 *entry &= modify;
+                counts = true;
             }
+            counts
         }
-        Ok(_) => {}
+        Ok(_) => false,
     };
-    add(receiver.recv().ok()?, &mut paths);
+    while !add(receiver.recv().ok()?, &mut paths) {}
     let first = Instant::now();
+    let mut end = first + DEBOUNCE;
     loop {
-        match receiver.recv_timeout(DEBOUNCE) {
-            Ok(event) => add(event, &mut paths),
+        let left = end.saturating_duration_since(Instant::now());
+        // (a wait of no time would still take an event that is there: events that do not count could go on for good)
+        let event = if left.is_zero() { Err(RecvTimeoutError::Timeout) } else { receiver.recv_timeout(left) };
+        match event {
+            Ok(event) => {
+                if add(event, &mut paths) {
+                    end = Instant::now() + DEBOUNCE;
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {
                 let paths =
                     paths.into_iter().map(|(p, modify)| (p.clone(), modify && Path::new(&p).is_dir())).collect();
