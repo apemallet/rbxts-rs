@@ -907,11 +907,11 @@ fn a_folder_that_cannot_be_watched_starts_no_rebuild_loop() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// Rojo project files in the output folder the Rojo project mounts (`$path: out/shared`), as roblox-ts watches them:
-/// one written there by hand, edited, removed, each changes the requires. The build's own copies of a project file
-/// (an asset) start nothing.
+/// Rojo project files among the sources, which the build copies into the output folder that the Rojo project mounts:
+/// one written, edited, removed, each changes the requires at once, and the build's own copy starts nothing. One
+/// that is only in the output folder counts for nothing.
 #[test]
-fn rojo_project_files_in_the_output_folder_are_seen() {
+fn rojo_project_files_among_the_sources_are_seen() {
     let Some((base, root, links)) = linked_project("outrojo") else { return };
     write(&root.join("src/shared/sub/lib/x.ts"), "export const x = 1;\n");
     write(&root.join("src/shared/useX.ts"), "import { x } from \"./sub/lib/x\";\n\nexport const y = x;\n");
@@ -924,29 +924,33 @@ fn rojo_project_files_in_the_output_folder_are_seen() {
             "{{ \"name\": \"sub\", \"tree\": {{ \"$className\": \"Folder\", \"{child}\": {{ \"$path\": \"lib\" }} }} }}\n"
         )
     };
-    let hand = root.join("out/shared/sub/default.project.json");
+    let source = root.join("src/shared/sub/default.project.json");
+    let copy = root.join("out/shared/sub/default.project.json");
     let mut generation = 1;
     for (label, text, segment) in
-        [("written", Some("hand"), "hand"), ("edited", Some("hand2"), "hand2"), ("removed", None, "lib")]
+        [("written", Some("one"), "one"), ("edited", Some("two"), "two"), ("removed", None, "lib")]
     {
         match text {
-            Some(child) => std::fs::write(&hand, project(child)).unwrap(),
-            None => std::fs::remove_file(&hand).unwrap(),
+            Some(child) => std::fs::write(&source, project(child)).unwrap(),
+            None => std::fs::remove_file(&source).unwrap(),
         }
         let end = watcher.build_end(generation);
         generation += 1;
         assert_eq!(end["ok"], true, "{label}: {end}");
         let line = import_line(&out);
         assert!(line.contains(&format!("\"shared\", \"sub\", \"{segment}\", \"x\"")), "{label}: {line}");
+        assert_eq!(copy.is_file(), text.is_some(), "{label}: the copy follows");
         watcher.assert_quiet(Duration::from_millis(1000));
     }
-    // a project file among the sources is copied into out as an asset: the build's own write starts nothing
+    std::fs::write(&copy, project("hand")).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
     write(
         &root.join("src/shared/other/default.project.json"),
         "{ \"name\": \"other\", \"tree\": { \"$className\": \"Folder\" } }\n",
     );
     assert_eq!(watcher.build_end(generation)["ok"], true);
     assert!(root.join("out/shared/other/default.project.json").is_file(), "copied as an asset");
+    assert!(import_line(&out).contains("\"shared\", \"sub\", \"lib\", \"x\""), "{}", import_line(&out));
     watcher.assert_quiet(Duration::from_millis(1500));
     for link in links {
         unlink(&link);

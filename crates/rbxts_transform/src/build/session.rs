@@ -52,7 +52,7 @@ use rbxts_luau::{LateStrings, Stmt};
 use rbxts_plugin::erased::{ErasedPart, ErasedShared, ErasedState};
 use rbxts_plugin::{BuildKind, ChangeSet, FileIndex, RebuildPlan, StateOrigin};
 use rbxts_project::read_check::{ProgramStamp, ProgramStamps, Recheck};
-use rbxts_project::{LoadOptions, Project, ProjectDiagnostic, ProjectServices, SourceFileCache, nodepath};
+use rbxts_project::{LoadOptions, Project, ProjectDiagnostic, ProjectServices, Seen, SourceFileCache, nodepath};
 use tsrs_ast::{Diagnostic, SourceFile};
 use tsrs_compiler::{Context, Program};
 use tsrs_core::P;
@@ -456,6 +456,7 @@ impl<'p> BuildSession<'p> {
         if let Some(last) = &self.last {
             inputs.extend(last.config_paths.iter().cloned());
             inputs.extend(last.services.rojo_resolver.config_files().iter().cloned());
+            inputs.extend(last.services.rojo_resolver.copied_config_files().iter().cloned());
             for resolver in &last.services.pkg_rojo_resolvers {
                 inputs.extend(resolver.config_files().iter().cloned());
             }
@@ -759,15 +760,20 @@ impl<'p> BuildSession<'p> {
         let mut exact: FxHashSet<String> = files.iter().map(|f| key(f)).collect();
         exact.extend(self.config_inputs().iter().map(|c| key(c)));
         exact.extend(self.state_files().iter().map(|s| key(&s.path)));
-        let reads: Vec<String> =
-            self.read_logs().iter().flat_map(|log| log.entries()).map(|(path, _)| key(&path)).collect();
+        let reads: Vec<(String, Seen)> =
+            self.read_logs().iter().flat_map(|log| log.entries()).map(|(path, seen)| (key(&path), seen)).collect();
         touched.iter().any(|path| {
             let k = key(path);
             k.contains("/node_modules/")
                 || k.ends_with(".project.json")
                 || exact.contains(&k)
                 || roots.iter().any(|root| under(&k, root))
-                || reads.iter().any(|read| under(read, &k) || nodepath::dirname(&k) == read)
+                || reads.iter().any(|(read, seen)| {
+                    under(read, &k)
+                        // of a folder that only the Rojo resolvers walked, a new folder can hold a project file
+                        || (nodepath::dirname(&k) == read
+                            && (seen.has(Seen::LISTED) || std::fs::metadata(path).is_ok_and(|m| m.is_dir())))
+                })
         })
     }
 
@@ -1009,6 +1015,7 @@ impl<'p> BuildSession<'p> {
         };
         texts(config_paths);
         texts(services.rojo_resolver.config_files());
+        texts(services.rojo_resolver.copied_config_files());
         for resolver in &services.pkg_rojo_resolvers {
             texts(resolver.config_files());
         }
@@ -2639,7 +2646,9 @@ impl<'p> BuildSession<'p> {
     fn config_inputs_of(&self, loaded: &Loaded, committed: Option<&Committed>) -> FxHashSet<String> {
         let services = &loaded.services;
         let mut keys: FxHashSet<String> = loaded.config_paths.iter().map(|p| path_key_of(services, p)).collect();
-        keys.extend(services.rojo_resolver.config_files().iter().map(|p| path_key_of(services, p)));
+        let resolver = &services.rojo_resolver;
+        let rojo_files = resolver.config_files().iter().chain(resolver.copied_config_files());
+        keys.extend(rojo_files.map(|p| path_key_of(services, p)));
         let committed = committed.or(self.committed.as_ref());
         if let Some(c) = committed {
             for plugin in &c.plugins {

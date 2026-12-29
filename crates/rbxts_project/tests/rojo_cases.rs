@@ -82,7 +82,7 @@ fn resolvers_match_javascript() {
     for case in cases["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let resolver = match case["kind"].as_str().unwrap() {
-            "fromPath" => RojoResolver::from_path(&expand(case["config"].as_str().unwrap(), &root)),
+            "fromPath" => RojoResolver::from_path(&expand(case["config"].as_str().unwrap(), &root), &[]),
             _ => RojoResolver::synthetic(&expand(case["base"].as_str().unwrap(), &root)),
         }
         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -106,7 +106,7 @@ fn resolvers_match_javascript() {
 #[test]
 fn relations_match_javascript() {
     let root = fixtures();
-    let game = RojoResolver::from_path(&format!("{root}\\game\\default.project.json")).unwrap();
+    let game = RojoResolver::from_path(&format!("{root}\\game\\default.project.json"), &[]).unwrap();
     for case in cases()["relations"].as_array().unwrap() {
         let path = |v: &Value| v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect::<Vec<_>>();
         let (from, to) = (path(&case["from"]), path(&case["to"]));
@@ -149,7 +149,7 @@ fn config_search_matches_javascript() {
 #[test]
 fn readable_expectations() {
     let root = fixtures();
-    let game = RojoResolver::from_path(&format!("{root}\\game\\default.project.json")).unwrap();
+    let game = RojoResolver::from_path(&format!("{root}\\game\\default.project.json"), &[]).unwrap();
     let rbx = |rel: &str| game.get_rbx_path_from_file_path(&format!("{root}\\game\\{rel}"));
     let p = |s: &[&str]| Some(s.iter().map(|x| x.to_string()).collect::<Vec<_>>());
     assert!(game.is_game);
@@ -183,7 +183,7 @@ fn readable_expectations() {
     assert_eq!(game.get_network_type(&server), NetworkType::Server);
     assert_eq!(game.get_file_relation(&client, &server), FileRelation::InToOut);
     // a model (no DataModel) has no containers
-    let model = RojoResolver::from_path(&format!("{root}\\model\\default.project.json")).unwrap();
+    let model = RojoResolver::from_path(&format!("{root}\\model\\default.project.json"), &[]).unwrap();
     let b = model.get_rbx_path_from_file_path(&format!("{root}\\model\\out\\a\\b.client.luau")).unwrap();
     assert_eq!(b, ["a", "b"]);
     assert!(!model.is_game && !model.is_isolated(&b));
@@ -221,7 +221,7 @@ fn junctions_are_followed_and_cycles_reported() {
         return;
     }
     let config = nodepath::resolve(&[&base.join("default.project.json").to_string_lossy()]);
-    let r = RojoResolver::from_path(&config).unwrap();
+    let r = RojoResolver::from_path(&config, &[]).unwrap();
     // the project file inside the linked directory was found through the link
     let out = nodepath::join(&[nodepath::dirname(&config), "out"]);
     assert_eq!(
@@ -231,7 +231,7 @@ fn junctions_are_followed_and_cycles_reported() {
         r.partitions()
     );
     assert!(mklink(&base.join("out/real/inner/back"), &base.join("out")));
-    let err = RojoResolver::from_path(&config).unwrap_err();
+    let err = RojoResolver::from_path(&config, &[]).unwrap_err();
     assert!(err.0.contains("cycle"), "{err}");
     let _ = std::fs::remove_dir_all(&base);
 }

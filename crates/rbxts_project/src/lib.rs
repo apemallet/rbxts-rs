@@ -19,7 +19,9 @@ pub mod stamp;
 pub use packages::{ModuleResolver, PackageInfo, PackageJsonCache, ResolvedModuleInfo};
 pub use path_translator::PathTranslator;
 pub use read_log::{ReadLog, Seen, text_hash};
-pub use rojo::{FileRelation, NetworkType, Partition, RbxPath, RbxType, RelativeRbxPathPart, RojoError, RojoResolver};
+pub use rojo::{
+    FileRelation, NetworkType, OutputFolder, Partition, RbxPath, RbxType, RelativeRbxPathPart, RojoError, RojoResolver,
+};
 pub use setup::{
     FileRojoInfo, InputFile, ProjectData, ProjectDiagnostic, ProjectError, ProjectOptionLayer, ProjectOptions,
     ProjectServices, ProjectSetup, ProjectType, Severity,

@@ -15,6 +15,7 @@ use tsrs_tsoptions::{CompilerOptionsValue, parse_config_file_text_to_json};
 use crate::nodepath;
 use crate::path_translator::PathTranslator;
 use crate::read_log::{ReadLog, Seen, recorded, recording};
+use crate::rojo::OutputFolder;
 use crate::rojo::{NetworkType, ROJO_DEFAULT_NAME, RbxPath, RojoError, RojoResolver, js_object_keys};
 
 const NODE_MODULES: &str = "node_modules";
@@ -495,6 +496,8 @@ pub struct ProjectData {
     pub rojo_config_path: Option<String>,
     /// From looking for the Rojo config.
     pub warnings: Vec<String>,
+    /// The output folders of the other projects in its graph, which its Rojo project can mount.
+    pub output_folders: Vec<OutputFolder>,
 }
 
 /// `PACKAGE_REGEX`: npm allows any non-empty scope, including `.`, `_` and `~`.
@@ -580,6 +583,7 @@ pub fn create_project_data_recorded(
         options,
         rojo_config_path,
         warnings,
+        output_folders: Vec::new(),
     })
 }
 
@@ -1049,6 +1053,8 @@ impl ProjectSetup {
         // each thread records into this thread's recording, if any
         let log = crate::read_log::current();
         let log = log.as_ref();
+        let mut output_folders = data.output_folders.clone();
+        output_folders.extend(path_translator.output_folder(opts));
         let (rojo_resolver, pkg_rojo_resolvers, node_modules_path_mapping) = std::thread::scope(|scope| {
             let pkg = scope.spawn(|| {
                 type_roots
@@ -1069,9 +1075,13 @@ impl ProjectSetup {
                     // getRojoProject reads the file before the resolver does, so a missing file is an error here
                     recorded::read(path)
                         .map_err(|e| rojo_error(path, RojoError(e.to_string())))
-                        .and_then(|_| RojoResolver::from_path(path).map_err(|e| rojo_error(path, e)))
+                        .and_then(|_| RojoResolver::from_path(path, &output_folders).map_err(|e| rojo_error(path, e)))
                 }
-                None => RojoResolver::synthetic(&opts.out_dir).map_err(|e| ProjectError::new(e.to_string())),
+                None => match path_translator.output_folder(opts) {
+                    Some(output) => RojoResolver::synthetic_output(&output),
+                    None => RojoResolver::synthetic(&opts.out_dir),
+                }
+                .map_err(|e| ProjectError::new(e.to_string())),
             };
             let pkg = pkg.join().expect("package resolvers thread").map_err(|e| ProjectError::new(e.to_string()));
             let mapping = mapping.join().expect("package mapping thread");

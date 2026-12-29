@@ -17,6 +17,7 @@ same, letter for letter.
 | Names of temporary variables | can collide with names in your code | never |
 | `<_Component />` | a host element named `_Component` | the component, as TypeScript checks it |
 | JSX entity that is no character (`&#x110000;`) | the compiler crashes | an error at its place |
+| A Rojo project in a folder of the sources | the first build writes other import paths than the second, and a deleted one still counts | the same paths in every build |
 | Packages behind a link (pnpm, Bun, workspaces) | Roblox's types aren't recognised, which changes the output | the same output as without links |
 | Error for a `@ts-ignore` comment | underlines everything after it too | underlines the comment |
 
