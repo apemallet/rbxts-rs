@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// release-bench.mjs: the numbers recorded for a release in bench/RESULTS.md ("Per release"): clean builds and watch
+// release-bench.mjs: rbxtsc next to roblox-ts (bench/README.md): clean builds and watch
 // rebuilds of a few projects, each build of the release binary next to the stock roblox-ts pipeline, interleaved.
 // Windows only (bench/measure.cs reads the peak working set and commit from the process handle).
 //
@@ -10,7 +10,7 @@
 //
 // The config names the projects and the commands; it stays out of the repo when a project is private:
 //   { "projects": [ {
-//       "name": "the real project",            // as printed in the tables
+//       "name": "my game",                     // as printed in the tables
 //       "dir": "E:/scratch/real",               // a scratch copy: builds delete its `clean` folders and watch runs
 //                                               // edit two of its files (restored afterwards)
 //       "clean": ["out", "include", "flamework.build"],   // removed before each build (default out, include);
