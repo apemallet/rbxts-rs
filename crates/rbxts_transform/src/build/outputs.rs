@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use rbxts_project::setup::{ProjectType, validate_deployment_paths};
 use rbxts_project::{ProjectServices, nodepath};
 
 use crate::plugins::lifecycle::{commit_staged, remove_file, stage_if_changed_timed, stage_new};
@@ -143,6 +144,10 @@ pub fn get_project_outputs(inputs: &OutputInputs<'_>) -> Result<ProjectOutputs, 
                 return Err(format!("Output directory \"{root}\" contains source directory \"{source}\"."));
             }
         }
+    }
+    if inputs.graph.is_none() {
+        let needs_include = services.data.options.no_include && services.project_type != ProjectType::Package;
+        validate_deployment_paths(&outputs.roots, &services.data, !needs_include)?;
     }
 
     // addOutput: an output with two inputs is an error
@@ -662,6 +667,15 @@ impl Stamp {
 }
 
 impl Listing {
+    /// `checkOutputLinks`: a link inside an output root. Rojo and the resolver follow it, and the clean would delete it.
+    pub fn check_links(&self) -> Result<(), String> {
+        let Some((path, _)) = self.files.iter().find(|(_, key)| self.links.contains(key)) else { return Ok(()) };
+        Err(format!(
+            "Remove the symbolic link or junction \"{path}\" from the compiler output (outDir or declarationDir) before \
+             building."
+        ))
+    }
+
     /// A file with this key was there.
     pub fn contains(&self, key: &str) -> bool {
         self.spelled.contains_key(key)

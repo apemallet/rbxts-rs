@@ -277,6 +277,7 @@ impl ProjectGraph {
 
         let mut graph = ProjectGraph { nodes, shared_deployment, config_paths };
         graph.validate_references()?;
+        graph.validate_deployment_paths()?;
         graph.map_reference_paths(case_sensitive);
         graph.validate_reference_rojo_paths(case_sensitive)?;
         graph.validate_project_outputs(case_sensitive)?;
@@ -509,6 +510,19 @@ impl ProjectGraph {
                     .into());
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// `validateDeploymentPaths`, for the output directories of every project.
+    fn validate_deployment_paths(&self) -> Result<(), GraphError> {
+        let outputs: Vec<String> = self.nodes.iter().flat_map(ProjectNode::output_roots).collect();
+        let runtime_projects: Vec<&str> = self.runtime_projects().iter().map(|n| n.key.as_str()).collect();
+        for project in &self.nodes {
+            let needs_include = project.data.options.no_include
+                && !is_package_project(&project.data)
+                && runtime_projects.contains(&project.key.as_str());
+            setup::validate_deployment_paths(&outputs, &project.data, !needs_include).map_err(ProjectError::new)?;
         }
         Ok(())
     }

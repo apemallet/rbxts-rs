@@ -406,7 +406,8 @@ pub fn compare_dump(dump: &Value, max_diffs: usize, timing_runs: usize) -> Repor
             })
             .collect();
         diff.compare("setup.diagnostics", &p["setup"]["diagnostics"], &Value::Array(diagnostics));
-        diff.compare("setup.fatal", &p["setup"]["fatal"], &json!(setup.fatal));
+        // the messages are rbxts-rs's own
+        diff.compare("setup.fatal", &json!(!p["setup"]["fatal"].is_null()), &json!(setup.fatal.is_some()));
         diff.compare("setup.projectType", &p["setup"]["projectType"], &json!(s.project_type.as_str()));
         diff.compare("setup.runtimeLibRbxPath", &p["setup"]["runtimeLibRbxPath"], &rbx_json(&s.runtime_lib_rbx_path));
         diff.compare("setup.rojo", &p["setup"]["rojo"], &resolver_json(&s.rojo_resolver));

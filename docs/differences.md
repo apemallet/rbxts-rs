@@ -20,6 +20,20 @@ same, letter for letter.
 | Packages behind a link (pnpm, Bun, workspaces) | Roblox's types aren't recognised, which changes the output | the same output as without links |
 | Error for a `@ts-ignore` comment | underlines everything after it too | underlines the comment |
 
+## Clearer errors
+
+Errors about the project say which file and folder they are about, and what to change. This is what a missing runtime
+folder looks like in roblox-ts and here:
+
+```
+Rojo project contained no data for include folder!
+```
+
+```
+The Rojo project "…/default.project.json" is missing the folder "…/include", which holds the runtime library.
+Suggestion: Add "include": { "$path": "include" } to ReplicatedStorage, or change the folder with --includePath.
+```
+
 ## Less work at runtime
 
 - `React.createElement` and functions like `math.max` are called directly. roblox-ts first stores them in a variable

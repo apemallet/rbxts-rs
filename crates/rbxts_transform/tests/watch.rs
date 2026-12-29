@@ -1133,10 +1133,10 @@ fn another_plugins_state_file_is_a_setup_input_like_any_other() {
 /// A declaration build (`declaration`, `declarationMap`, `declarationDir`, an explicit `tsBuildInfoFile` under
 /// `outDir`) over a used output directory: the clean keeps every file roblox-ts's `getProjectOutputs` keeps (the
 /// `.d.ts` and `.d.ts.map` TypeScript emits for each file, `index.d.ts` beside `init.luau` included; the outputs of
-/// project `.d.ts` assets; tsc's build info and roblox-ts's), deletes what it does not, and removes a junction inside
-/// the output directory as a link, leaving its target alone.
+/// project `.d.ts` assets; tsc's build info and roblox-ts's) and deletes what it does not. A junction inside the output
+/// directory stops the build before it deletes anything.
 #[test]
-fn the_clean_keeps_what_roblox_ts_keeps_and_removes_links_as_links() {
+fn the_clean_keeps_what_roblox_ts_keeps_and_stops_at_links() {
     let Some(node_modules) = node_modules() else {
         rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
         return;
@@ -1192,6 +1192,16 @@ fn the_clean_keeps_what_roblox_ts_keeps_and_removes_links_as_links() {
             &options,
             false,
         );
+        let (linked, _) = session.build(&[]);
+        assert!(
+            linked.fatal.len() == 1 && linked.fatal[0].starts_with("Remove the symbolic link"),
+            "{:?}",
+            linked.fatal
+        );
+        for p in kept.iter().chain(&stale) {
+            assert!(root.join(p).is_file(), "{p} was deleted by a build that failed");
+        }
+        rbxts_test_support::unlink_dir(&root.join("out/linked"));
         let (report, summary) = session.build(&[]);
         (report.fatal.clone(), summary)
     });
@@ -1203,8 +1213,7 @@ fn the_clean_keeps_what_roblox_ts_keeps_and_removes_links_as_links() {
         assert!(!root.join(p).exists(), "{p} was kept");
     }
     assert!(root.join("out/shared/init.luau").is_file());
-    assert!(std::fs::symlink_metadata(root.join("out/linked")).is_err(), "the junction is removed");
-    assert_eq!(std::fs::read_to_string(sentinel.join("precious.txt")).unwrap(), "keep me\n", "its target is not");
+    assert_eq!(std::fs::read_to_string(sentinel.join("precious.txt")).unwrap(), "keep me\n");
     let _ = std::fs::remove_dir_all(&sentinel);
     drop(copy);
 }
@@ -1313,10 +1322,10 @@ fn an_artifact_may_not_overwrite_an_output_already_on_disk() {
     assert_eq!(build(&[]), Vec::<String>::new(), "the outputs are written");
     let luau = root.join("out/shared/b.luau");
     let written = std::fs::read(&luau).unwrap();
-    parity::junction(&root.join("out/via"), &root.join("out/shared")).unwrap();
+    parity::junction(&root.join("via"), &root.join("out/shared")).unwrap();
     // on Linux another spelling is another file
     let other_case = if cfg!(target_os = "linux") { "out/shared/b.luau" } else { "OUT/Shared/B.luau" };
-    for at in [other_case, "out/via/b.luau"] {
+    for at in [other_case, "via/b.luau"] {
         let fatal = build(&[erase(ArtifactAt(at))]);
         assert!(
             fatal.iter().any(|f| f.contains("artifact-at") && f.contains("is an output of this build")),
@@ -1324,12 +1333,11 @@ fn an_artifact_may_not_overwrite_an_output_already_on_disk() {
         );
         assert_eq!(std::fs::read(&luau).unwrap(), written, "{at}: the output is not overwritten");
     }
-    let _ = std::fs::remove_dir(root.join("out/via"));
+    let _ = std::fs::remove_dir(root.join("via"));
     drop(copy);
 }
 
-/// Outputs reached through a link (`output_keys`): an output subfolder that is a junction to a folder of the project,
-/// an `outDir` that is one, and the project opened through one (the artifact at the output's real path). An artifact
+/// Outputs reached through a link (`output_keys`): an `outDir` that is a junction, and the project opened through one (the artifact at the output's real path). An artifact
 /// at the real path of an output is that output, whichever side the link is on.
 #[test]
 fn an_artifact_may_not_overwrite_an_output_reached_through_a_link() {
@@ -1368,20 +1376,6 @@ fn an_artifact_may_not_overwrite_an_output_reached_through_a_link() {
         assert_eq!(build(&root, &[]), Vec::<String>::new(), "{name}: the outputs are written");
         root
     };
-
-    // out/shared a junction to a folder of the project
-    let root = fresh("sub");
-    let copy = Copy(root.clone());
-    parity::copy_tree(&root.join("out/shared"), &root.join("alt")).unwrap();
-    parity::remove_tree(&root.join("out/shared"));
-    let _ = std::fs::remove_dir(root.join("out/shared"));
-    parity::junction(&root.join("out/shared"), &root.join("alt")).unwrap();
-    let written = std::fs::read(root.join("alt/b.luau")).unwrap();
-    let fatal = build(&root, &[erase(ArtifactAt("alt/b.luau"))]);
-    assert!(refused(&fatal), "an output subfolder that is a junction: {fatal:?}");
-    assert_eq!(std::fs::read(root.join("alt/b.luau")).unwrap(), written, "the output is not overwritten");
-    let _ = std::fs::remove_dir(root.join("out/shared"));
-    drop(copy);
 
     // out itself a junction
     let root = fresh("out");
