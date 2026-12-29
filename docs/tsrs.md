@@ -74,8 +74,7 @@ behaviour, which follows TypeScript 7.1 too; TypeScript 7.1's stands.
 None of the dropped layers changes Luau without plugins.
 
 ## Where tsrs comes from
-rbxts-rs builds on the official tsrs, <https://github.com/oxc-project/tsrs>, as a git dependency on a release tag. Up to
-0.1.8 it needed a fork that made private items public.
+rbxts-rs builds on the official tsrs, <https://github.com/oxc-project/tsrs>, as a git dependency on a release tag.
 
 - A crate that names tsrs crates itself must use the same URL and `tag`. Cargo does not enforce this: another spelling
   of the same commit silently builds a second copy of tsrs, and the only error comes where tsrs types cross the
@@ -85,7 +84,7 @@ rbxts-rs builds on the official tsrs, <https://github.com/oxc-project/tsrs>, as 
   `[profile.dev]` (opt-level 3) and `[profile.dev.package.luau0-src]` (`debug-assertions = false`, or Luau's asserts
   break into the debugger), and `rust-toolchain.toml`.
 - **Rule:** no patched tsrs. An item that is private is reached through a public one, or a small helper is copied into
-  rbxts-rs with a `// rbxts-rs:` comment. These replace what the fork made public:
+  rbxts-rs with a `// rbxts-rs:` comment:
 
 | Private in tsrs | Reached through |
 |---|---|
@@ -94,9 +93,6 @@ rbxts-rs builds on the official tsrs, <https://github.com/oxc-project/tsrs>, as 
 | `Checker::get_emit_resolver` | `new_emit_resolver`, once per checker (`MultiTransformState::emit_resolver`); its state is the checker's |
 | `Checker::create_array_type` | the global `Array` type, for rest patterns (`get_assignment_pattern_type`) |
 | the pool's checker count and each file's checker | `for_each_checker_parallel` and `for_each_checker_group` (`rbxts_project::CheckerOwners`) |
-
-flamework-rs still needs the fork: its guards and serializer read items that have no public way yet
-(`is_readonly_array_type`, `get_literal_type_from_property`, `mapped_symbol_links`, `value_symbol_links`).
 
 ## Updating tsrs
 Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so a release can change its API.
@@ -114,9 +110,9 @@ Pin the version and update on purpose, never automatically. tsrs is pre-1.0, so 
    with. Re-sync the shared dependencies with the new tsrs lock file: `cargo update -p <name>@<ours> --precise
    <tsrs's>` for each registry package both lock files have at different versions. Packages only rbxts-rs uses keep
    their versions.
-   Then compare the registry entries with the old lock, dependency lists included: moving tsrs with `cargo
-   update -p tsrs_core` has also moved `errno`, `rustix` and `winapi-util` from `windows-sys` 0.52.0 to a newer one
-   (0.60.2 at tsrs4, tsrs6 and tsrs9, 0.61.2 at 7.1.0-rc.5), a change nothing asked for. Put such lines back and check the lock with `cargo metadata --locked`.
+   Then compare the registry entries with the old lock, dependency lists included: `cargo update` also moves packages
+   that nothing asked for, such as `windows-sys`. Put such lines back and check the lock with `cargo metadata
+   --locked`.
 3. **Fix API breaks.** Build the workspace and fix every compile error: renamed or reshaped checker methods, AST
    accessors, flags and symbol lookups. This is mechanical, and the compiler finds all of it. An item upstream made
    private again is reached through a public equivalent (an `*_exported` wrapper, a getter), as above.
@@ -163,238 +159,28 @@ Re-check these after an update; they are where tsrs's behaviour reaches our outp
 - **Threading:** the checker is not `Send`, and `get_type_checker` takes a non-reentrant guard. Checking needs a
   512 MiB stack. Set only `checkers`: `single_threaded` also makes parsing and binding serial.
 
-### What changed with tsrs 0.20 (TypeScript 7.1 beta)
-The move from tsrs 0.18 to 0.20 (fork branch `rbxts-fork-0.20`) changed no output: both
-parity corpora, the 169 `src/diagnostics` files built one at a time, and Flamework's output on the real project are
-the same as on 0.18. Two tsrs changes needed rbxts-rs adaptations, both marked `// rbxts-rs:`:
-- **Ad hoc messages live in the arena.** `tsrs_ast::new_ad_hoc_message` (moved from `tsrs_diagnostics`) allocates
-  the message where the current allocation goes, since tsrs #779; before, it leaked it. During a watch build's
-  transform that is the checker's region, which `free_program` gives back, while rbxts-rs caches a factory's
-  message across builds, a detached diagnostic keeps its message pointer (`copy_deep`), and plugin and replayed
-  diagnostics are told apart by their message's address. rbxts-rs leaks its own
-  (`rbxts_transform::shared::diagnostics::new_ad_hoc_message`), as tsrs did.
-- **A declaration map's empty `sourceRoot`.** TypeScript 5 writes `"sourceRoot":""` without the `sourceRoot`
-  option; tsrs 0.20 leaves an empty one out (tsrs d93d7249, TypeScript's typed path prep fixes). rbxts-rs put it back
-  until it followed TypeScript 7.1; now TypeScript 7's map stands.
+### The fast preset
+tsrs follows the TypeScript compiler's own settings unless its fast preset is on. rbxts-rs turns it on
+(`rbxts_project::use_tsrs_fast_preset`), because type checking takes about 20 % less time with it. It has to be set
+before the first checker exists. `TSRS_FAST=0` turns it off, to compare with tsrs's reference settings.
 
-Re-checked and unchanged: `ContainsThis` is still read only by `has_context_sensitive_parameters` and
-`is_thisless_interface`; the binder still binds functions first; `regular_true_type`. tsrs 0.20 also refuses network paths ("Projects on a network path", below). The API breaks were
-renames: diagnostic messages, compiler option kinds and `INTERNAL_SYMBOL_NAME_MISSING` are `SCREAMING_SNAKE_CASE`,
-`compilerOptions.paths` is an `Arc`, and `DefaultResolver` borrows its host.
+- The output is the same with and without it.
+- The files are assigned to checkers by a fixed rule, and rbxts-rs transforms each file on the checker that has it.
+- What tsrs's own command line adds, work stealing and freeing files that were checked, stays off: the transform reads
+  the trees afterwards.
+- **A limit on inference:** when a call's return type names none of its type parameters, tsrs gives up after 100,000
+  steps and reports TS2589 ("Type instantiation is excessively deep and possibly infinite."), where TypeScript goes on.
+  It takes two versions of a very large generic class to reach that. If a build reports a TS2589 that `tsc` does not,
+  set `TSRS_DEAD_RETURN_INFERENCE=0`.
 
-**Checker defaults: the fast preset is on.** tsrs 0.19 changed its defaults to TypeScript's own: Go's file assignment
-and checker history, eager type members. On 0.18, lazy members, the canonical history and locality scheduling were the
-defaults; on 0.20 they are, with three extra checker caches and more, the opt-in fast preset (`--fast`, `TSRS_FAST=1`,
-`tsrs_core::fast::set_enabled`; tsrs `docs/COMPATIBILITY.md`, "Performance preset"). With TypeScript's defaults
-rbxts-rs type checked the real project (`rbxts-bench load`) 17-22% slower than on 0.18, with 5-7% more peak memory.
-So rbxts-rs turns the preset on: `rbxts_project::use_tsrs_fast_preset`, called first by
-rbxtsc and rbxtsc-fw (`Cli::run_with`), rbxts-bench and rbxts-probe, and again by `load_cached` before it makes a
-program (the tests and any other caller). It must run before a checker exists, as tsrs reads the preset once.
-`TSRS_FAST=0` turns it off, for debugging against tsrs's reference settings. Only the exact value `0` does; any other
-value, or none, leaves it on. How each part of the preset meets rbxts-rs:
-- **Lazy type members, the canonical history and its caches (union-front, indexed-access, inference-walk):** on.
-  Checker internals; tsrs 0.18 had the first two by default, the settings rbxts-rs was validated with. Everything
-  rbxts-rs reads from the checker goes through its public API (`Cx::properties_of_type`, the transform's and
-  Flamework's type queries), and the `ContainsThis` marks of `mark_ts5_context_sensitive_functions`
-  are on the bound tree, before any checker exists. Parity, the 169 diagnostics files and Flamework's output are the
-  same with the preset on and off.
-- **The locality assignment of files to checkers:** on, in place of Go's FENNEL assignment. It is static, a function
-  of the program, made when the pool is; rbxts-rs transforms each file on that owner (`build/checker_groups.rs`,
-  `Program::checker_index_of_file`). Module affinity joins it only from 16 checkers on, still static. Output does
-  not depend on the assignment (the determinism check, at 1 to 12 checkers and random assignments).
-- **Adaptive checker counts:** never apply: rbxts-rs always gives the count (`DEFAULT_CHECKERS`, `--checkers`,
-  `RBXTS_CHECKERS`), and an explicit count wins over the preset.
-- **Work stealing and file splitting:** never apply: tsrs uses them only in its own type-check pass
-  (`get_semantic_diagnostics`, `allow_steal`). rbxts-rs checks with `for_each_checker_group`, which keeps every file on
-  its owner and visits them in order, and its transform takes the same owners.
-- **Lazy declaration parsing (`TSRS_LAZY_DTS`) and leaf freeing:** off. tsrs switches them on only when its caller
-  asks (`enable_lazy_dts`; `ProgramOptions::leaf_files`). rbxts-rs asks only in the one-shot `rbxts-bench load
-  --lazy-dts` and `rbxts-bench project-parity`; with `TSRS_FAST=0` those lose it too, unless `TSRS_LAZY_DTS=1` is
-  set. So the declaration files rbxts-rs and Flamework read are parsed in full, as before.
+### Messages of our own
+A message made with `tsrs_ast::new_ad_hoc_message` lives as long as the checker that was in use, and watch mode frees
+checkers. rbxts-rs keeps its messages across builds, so it makes them with
+`rbxts_transform::shared::diagnostics::new_ad_hoc_message`.
 
-### What changed with tsrs 0.20.1
-- **#813, unused code removed:** it took public API rbxts-rs and flamework-rs used with it. The fork's flips and the
-  replacements in "The fork" (above) stand in for it.
-- **#816, checker threads reused:** one set of threads serves every work group, and an idle thread exits after 1 s.
-  Checked safe for rbxts-rs's thread-locals.
-- **#808, a `NoInfer` change reverted:** no effect on either corpus.
-
-### What changed with tsrs 0.23.0
-The move from 0.20.1 to 0.23.0 (fork branch `rbxts-fork-0.23.0`) needed no change in rbxts-rs and changed no output.
-Most of its 43 commits are tsrs's new type-aware linter (`tsrs_lint`, `--lint`), which rbxts-rs does not use. Two
-others do not reach rbxts-rs: #895 (a full rebuild binds in per-build regions) applies only to a program made with
-`ProgramOptions::regions` or through `update_program`, which rbxts-rs does not use (it sets only `checker_regions`),
-and #900 changes `tsrs_incremental`, which rbxts-rs does not depend on. The ones that reach the crates rbxts-rs uses:
-- **#829:** a symbol table key that differs from the symbol's name is stored as a name proxy.
-- **#833, #859, #854:** checker allocations; key-property lookup; and, in the fast preset rbxts-rs turns on, lazy
-  conditional-type simplification and a tuple literal-index shortcut.
-- **Public API:** `Program::get_semantic_diagnostics_with_checker`, `diagnostic_file` and `FileLike::file_name`
-  became public, so the fork dropped or narrowed the flips for them ("The fork", above).
-
-The fast-preset changes of #854 change how the checker reaches tuple and conditional types, which Flamework's
-guards, serializer and macros read; every check below ran with Flamework off, so flamework-rs checks its own output
-on 0.23.0.
-
-Checked unchanged on 0.23.0:
-- both parity corpora (the roblox-ts tests project: 69 identical and 3 known fixes; the real project with Flamework
-  off: 590 and 15);
-- `cargo test --workspace`, the watch fixtures included;
-- the 169 `src/diagnostics` files built one at a time (output and exit code against v0.1.2's);
-- the real project's and the template's output trees against v0.1.2's;
-- what "TypeScript 7 behaviour the port depends on" lists: `ContainsThis` still has its two readers, the binder still
-  binds functions first, and the version string is still `7.1.0-beta`.
-
-Performance (the real project, Flamework off, 7 interleaved clean builds of the `measure` profile on each): CPU time
-2.81 s against 2.89 s on 0.20.1, peak memory 255 MiB against 256 MiB. Wall times overlapped (1.07-1.76 s against
-1.07-2.20 s, the machine shared with other builds).
-
-### What changed with tsrs 7.1.0-beta.tsrs3
-The move from 0.23.0 to v7.1.0-beta.tsrs3 (through 0.24.0, 0.25.0 and 7.1.0-beta.tsrs2; fork branch
-`rbxts-fork-7.1.0-beta.tsrs3`) needed no change in rbxts-rs's code and changed no output. Its 40 commits are mostly
-the linter, the language server and release tooling; tsrs now numbers its releases after TypeScript. What reaches
-rbxts-rs:
-- **Rust 1.100:** tsrs's crates set `rust-version = "1.100"`, so rbxts-rs moved to toolchain 1.100.0 ("Updating
-  tsrs", step 1). Cargo 1.100 warns about an unused workspace dependency; rbxts-rs's unused `rbxts_cli` entry went.
-- **Module resolution:** type-root candidates are normalized (#999, a panic with project references) and dynamic
-  type-root lookups use the directory encoding (#1009); `files` entries are keyed by absolute path (#1021); the
-  module-specifier generator checks the target's directory before dropping `/index` (#1024).
-- **Diagnostics:** TS5011 (the common source directory) takes the config directory into account (#1022), and a
-  self reference without an extension reports TS1006 (#1023).
-- **Parser:** JSDoc margins that split Unicode whitespace no longer panic (#940).
-
-Checked unchanged on tsrs3, against v0.1.3: both parity corpora (69 and 3; 590 and 15), `cargo test --workspace`
-(353 tests, the watch fixtures included), the 169 `src/diagnostics` files built one at a time, and the real
-project's and the template's output trees. Performance (the real project, Flamework off, 7 interleaved clean builds
-of the `measure` profile on each): CPU time 3.17 s against 3.20 s on 0.23.0 with Rust 1.99.1, peak memory 255 MiB
-against 254 MiB.
-
-### What changed with tsrs 7.1.0-beta.tsrs4
-The move from tsrs3 to v7.1.0-beta.tsrs4 (fork branch `rbxts-fork-7.1.0-beta.tsrs4`) needed one change in rbxts-rs's
-code (the triple-slash copy below), kept Rust 1.100.0 and changed no output. Its 20 commits are bug fixes plus
-`--showConfig` for tsrs's own CLI; the checker, parser, printer and scanner are untouched. What reaches rbxts-rs:
-- **Paths and module resolution:** triple-slash and reference paths go through `resolve_file` (#1057), drive roots and type-root names ending in a
-  separator no longer panic (#1007, #1008), wildcard type roots are listed through the compiler host (#1048, a panic
-  with project references), directory-only candidates outside the type roots follow Go (#1049), a package's
-  sub-module ID is set only for files inside it (#1038), and the module-specifier generator no longer panics on a
-  file named `index` directly in `node_modules` (#1037, reached through declaration emit).
-- **Program and file system:** the program compares paths with the file system's case sensitivity (#1053; Windows
-  is case-insensitive either way), an include's base path keeps at least the root (#1052), a path that is not valid
-  UTF-8 finds no file (#1051), and the build-info name strips the config extension after joining (#1040).
-- **Unix only:** the working directory keeps the shell's `$PWD` spelling through symlinks.
-- **New API:** `Program::get_declaration_diagnostics_with_checker` is public; rbxts-rs does not use it.
-
-Checked unchanged on tsrs4, against v0.1.4: both parity corpora (69 and 3; 590 and 15), `cargo test --workspace` (353
-tests, the watch fixtures included), the 169 `src/diagnostics` files built one at a time, and the real project's and
-the template's output trees. Performance (the real project, Flamework off, 7 interleaved clean builds of the
-`measure` profile on each, on a machine shared with Roblox Studio): CPU time 3.50 s against 3.70 s on tsrs3, peak
-memory 255 MiB against 254 MiB.
-
-### What changed with tsrs 7.1.0-beta.tsrs6
-The move from tsrs4 to v7.1.0-beta.tsrs6 (through tsrs5; fork branch `rbxts-fork-7.1.0-beta.tsrs6`) needed no change
-in rbxts-rs's code and changed no output. tsrs's own toolchain file moved to Rust 1.100.1, but its `rust-version` is
-still 1.100, so rbxts-rs stays on 1.100.0. The lock takes tsrs6's hashbrown 0.17.2, regex 1.13.2, regex-automata
-0.4.19, regex-syntax 0.8.12 and smallvec 1.16.6. Of the 54 commits, what reaches rbxts-rs:
-- **Checker:** #898 keeps the deepest files of the import graph with their owner, but only in tsrs's stealing
-  type-check pass, which rbxts-rs does not use (`Program::for_each_checker_group` does not steal): the file
-  assignment, and with it `checker_index_of_file`, is unchanged. Ordered mappings are indexed and required tuple
-  spreads copied in bulk (#1127, performance); no spurious TS7022 on readonly assignments through nested accesses
-  (#1099); default-library member names survive a flow limit (#1125); cached diagnostics survive in split declaration
-  files (#1126); two panics fixed (an optional JSDoc `this` parameter, #1090; an invalid thenable yield in an async
-  generator, #1091).
-- **Module resolution and specifiers:** output paths map back to input files as in Go (#1079), a bare `imports`
-  target resolves from the scope directory (#1078), `exports` targets ending in a slash are ignored (#1077), peer
-  dependencies are looked for only in a whole `node_modules` directory (#1104), the inferred types file is matched by
-  its base name (#1102), and `"types": "lib/"` no longer takes `lib.d.ts` as the main file (#1103).
-- **Options and paths:** command-line and `files` entries are rooted before use (#1064, #1066), option and pragma
-  names are lowercased as Go does (#1106), `mapRoot` is resolved before source maps use it (#1063), and directories
-  named `^` or `c:` no longer confuse output paths, the include walk or printed names (#1081, #1082, #1107, #1110,
-  #1111).
-- **Printer and emit:** a source-map panic on a position inside a multibyte character is fixed (#1096); declaration
-  maps are faster (#1128) with the same output here.
-
-Checked unchanged on tsrs6, against v0.1.5: both parity corpora (69 and 3; 590 and 15), `cargo test --workspace` (353
-tests, the watch fixtures included), the 169 `src/diagnostics` files built one at a time, and the real project's and
-the template's output trees; with `declaration` and `declarationMap` on, the roblox-ts tests project's `.d.ts` and
-`.d.ts.map` files too. Performance (the real project, Flamework off, 7 interleaved clean builds of the `measure`
-profile on each, on a loaded machine): CPU time 4.08 s against 4.05 s on tsrs4, peak memory 255 MiB on
-both.
-
-### What changed with tsrs 7.1.0-beta.tsrs9
-The move from tsrs6 to v7.1.0-beta.tsrs9 (through tsrs7 and tsrs8; fork branch `rbxts-fork-7.1.0-beta.tsrs9`) needed no
-change in rbxts-rs's code and changed no output. tsrs's `rust-version` is still 1.100, so rbxts-rs stays on 1.100.0.
-The lock takes tsrs9's mimalloc-safe 0.1.71 and libmimalloc-sys2 0.1.67 (the skeleton's exact `mimalloc-safe` pin
-follows). Of the 81 commits, most are the linter, the language server and `-b` builds; what reaches rbxts-rs is checker
-performance: in-place union intersection (#1131), faster `export *` resolution (#1226, #1231) and no comparable checks
-for unequal enum members (#1136), plus two refactors (#915, #917) and a start fix for Linux arm64 kernels with a 39-bit
-address space (#1218). The module-resolution cache programs can now share (#1232, for the linter's many programs) and
-the checker-pool sizing of `-b --fast` builds (#1228, only for programs that set `ProgramOptions::build_checkers`) are
-not used: rbxts-rs builds one program per project and sets its checker count itself.
-
-Checked unchanged on tsrs9, against v0.1.6: both parity corpora (69 and 3; 590 and 15), every test binary of `cargo
-test --workspace` (the `rbxts_transform` watch tests each in their own process: run together in one, they need more
-free memory than the machine had, and v0.1.6 does the same), the 169 `src/diagnostics` files built one at a time, the
-real project's and the template's output trees, and the roblox-ts tests project's `.d.ts` and `.d.ts.map` files with
-`declaration` and `declarationMap` on. Performance (the real project, Flamework off, 7 interleaved clean builds of the
-`measure` profile on each, on a loaded machine): CPU time 4.14 s against 4.20 s on tsrs6, peak memory 252 MiB against
-254 MiB.
-
-### What changed with tsrs 7.1.0
-The move from tsrs9 to v7.1.0 (through rc.1 to rc.5; fork branch `rbxts-fork-7.1.0`) takes tsrs from TypeScript
-7.1.0-beta to 7.1.2. Without plugins, the Luau of every project checked is the same (one exotic exception, unpaired
-surrogates, below), but the property order plugins get changed. tsrs's `rust-version` is still 1.100, so rbxts-rs stays on 1.100.0.
-
-**Property order for plugins changed**, as TypeScript's own did between the beta and 7.1.2:
-- A class or interface that extends another lists its own members, then each base's in the order of its `extends`
-  clause. The beta sorted the inherited members by position in their files. With `PA { x, y }`,
-  `PB extends PA { y, w }` and `PC extends PB { c }`, `PC` was `c, x, y, w` and is `c, y, w, x`. (Upstream
-  8d9b6da99e brought the member layouts, still sorted; f0accfdfe0, "Use SymbolTables instead of maps for member
-  layouts", this order.) Moving a declaration within or between files no longer reorders inherited members.
-- A union lists its properties (those every constituent has) in the order of its constituent with the fewest and no
-  index signature; the beta walked the constituents up to the first one without an index signature (upstream
-  68672025cc).
-- The static side of a class (`typeof C`) is sorted by declaration as a whole; the beta listed the class's own
-  statics first.
-
-Type literals, mapped types and intersections keep their order. A plugin that lays data out in this order gets another
-layout for such types: Flamework's guards and serializer do, so both sides of a remote must come from the same
-compiler version, and a stored buffer of such a type does not carry over. The expected files of
-`rbxts_transform/tests/plugin_fixtures/props` are the official typescript 7.1.2's `getPropertiesOfType`, and
-rbxts-rs lists the same at every checker count and assignment and in watch and incremental builds.
-
-API changes rbxts-rs adapted to:
-- `new_program` and `Program::for_each_checker_group` take a `Context`, and `new_program` and `Program::emit` return
-  nothing when it is cancelled. rbxts-rs never cancels one.
-- `ModeAwareCacheKey::name` is a method; `get_type_of_assignment_pattern` is reached through its public
-  `_exported` wrapper; `PoolState::owner_of` is gone ("The fork", above).
-- `mimalloc-safe` 0.2 (0.2.1 in the lock; the skeleton's exact pin follows), and tsrs's newer `indexmap`, `memchr`,
-  `rustc-hash`, `serde` and `serde_json`.
-
-New in tsrs and not used, as only tsrs's own CLI turns them on: checkers sharing finished declaration types (#1341,
-#1365; `TSRS_SHARED_RESULTS`) and freeing checked leaf files (#1384, #1385; `ProgramOptions::leaf_files`), which
-would take away trees the transform reads.
-
-New in the fast preset, which rbxts-rs turns on ("Checker defaults", above):
-- **A step limit on inference that cannot find anything** (#1347, `TSRS_DEAD_RETURN_INFERENCE`): when a generic call's
-  declared return type names none of the call's own type parameters, tsrs stops inferring from the contextual type
-  after 100,000 steps and reports TS2589 ("Type instantiation is excessively deep and possibly infinite."), where
-  TypeScript 7.1.2 walks on and may accept the call. It takes two copies of a very large generic class compared with
-  each other (two versions of one library in a program); none of the projects checked here meets it. If a build
-  reports a TS2589 that `tsc` does not, set `TSRS_DEAD_RETURN_INFERENCE=0` in its environment.
-- **More checker caches** (#1368: repeated `keyof` and remapped types): no change of result.
-
-**Unpaired surrogates.** tsrs keeps a string value's unpaired surrogates, and the characters U+FDD0 to U+FDEF, in a new
-internal form (#1391), which rbxts-rs writes as it is where it writes a string's value rather than its source text:
-enum members, inlined const enum members and tagged templates. `"a\uD800b"` there was three bytes that are not valid
-UTF-8 either, and is nine others now. A surrogate pair (`"\uD83D\uDE00"`) is the character it encodes, as before, and
-other string literals are written from their source text. Not handled: Luau strings have no use for either.
-
-Checked unchanged on 7.1.0, against v0.1.7: both parity corpora (69 and 3; 590 and 15), the 169 `src/diagnostics`
-files built one at a time, the real project's and the template's output trees, and the roblox-ts tests project's
-`.d.ts` and `.d.ts.map` files. Every test of `cargo test --workspace` passes with the new property order in the
-`props` and `probe` fixtures' expected files (the `rbxts_transform` watch tests each in their own process). What
-"TypeScript 7 behaviour the port depends on" lists is unchanged. Performance (the real project, Flamework off, 11
-interleaved clean builds of the `measure` profile on each, on a machine shared with Roblox Studio): CPU time 2.94 s
-against 3.13 s on tsrs9, peak memory 241 MiB against 251 MiB.
+### Unpaired surrogates
+tsrs keeps half of a surrogate pair in a string's value in a form of its own, and rbxts-rs writes that form where it
+writes a value and not the source text: enum members and tagged templates. Luau has no use for either.
 
 ## TypeScript 5 behaviour rbxts-rs does not reproduce
 Known, accepted differences from stock roblox-ts on TypeScript 5, each inherent to TypeScript 7. A few make a build
@@ -413,15 +199,13 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
   declared in two files (a global interface declared in two, a mapped type over bases from two files) follow the
   program's file order, which an edit can change (a new import in an earlier file, a rename). typescript 7.1.2's
   `getPropertiesOfType` lists the same as rbxts-rs on every case of `rbxts_transform/tests/plugin_fixtures/props`.
-  Up to tsrs 7.1.0-beta.tsrs9 the order was 7.1.0-beta's, which differs for inherited members and some unions ("What
-  changed with tsrs 7.1.0"). Flamework lays its guards and serializer out in this order: their layouts are
+  Flamework lays its guards and serializer out in this order: their layouts are
   TypeScript 7.1's, not TS5 Flamework's.
 
-- **Projects on a network path.** Stock roblox-ts builds a project in a UNC folder (`\\server\share\…`). tsrs 0.20
+- **Projects on a network path.** Stock roblox-ts builds a project in a UNC folder (`\\server\share\…`). tsrs
   refuses network paths (UNC and `\\?\` / `\\.\` device roots) before any file access, as TypeScript 7.1 does
   (TypeScript ce30dd50a5, "Ban network paths wholesale": a network path can authenticate to an arbitrary host), so
-  rbxtsc reports `TS5083: Cannot read file` for the tsconfig. On tsrs 0.18 such a build failed too, later
-  (`MacroManager could not find symbol for Promise`). Build from a local path or a mapped drive letter.
+  rbxtsc reports `TS5083: Cannot read file` for the tsconfig. Build from a local path or a mapped drive letter.
 - **Grammar errors TypeScript 7 added.** TypeScript 7's checker reports some grammar errors TypeScript 5.9 does not,
   for example `error TS18064: Private identifiers cannot be used in destructuring patterns.` (`const { #x: v } = obj`).
   A file with one fails to build in rbxts-rs, where stock roblox-ts reports its own diagnostic for the construct when
@@ -446,8 +230,7 @@ last section lists Luau behaviour that stock's output, and so rbxts-rs's, can me
   same files.
 - **Declaration maps.** TypeScript 7 maps some declarations (constructors, a specifier `transformPaths` rewrites)
   differently from TypeScript 5: `.d.ts.map` files are not byte-equal to stock roblox-ts's. The `.d.ts` files are.
-  The maps' other fields are TypeScript 5's, but for the empty `sourceRoot`, which TypeScript 7 leaves out (see "What
-  changed with tsrs 0.20").
+  The maps' other fields are TypeScript 5's, but for the empty `sourceRoot`, which TypeScript 7 leaves out.
 - **A context-sensitive `yield`.** TypeScript 7 takes a generator function for context sensitive when a `yield` in it
   yields a context-sensitive expression (`has_context_sensitive_yield_expression`); TypeScript 5 looks only at
   parameters and returns. After `mark_ts5_context_sensitive_functions` (every function expression without a `this`

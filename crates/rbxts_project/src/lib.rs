@@ -209,7 +209,7 @@ impl CheckerOwners {
 /// members); its fast preset holds what were tsrs 0.18's defaults, the settings rbxts-rs was validated with, and on
 /// the real project type checks about 20% faster with about 6% less memory. The parts that apply to rbxts-rs: lazy
 /// type members, the canonical checker history and its extra caches, the step limit on inference that cannot add a
-/// candidate (since 7.1.0; it can report a TS2589 TypeScript does not, docs/tsrs.md "What changed with tsrs 7.1.0";
+/// candidate (since 7.1.0; it can report a TS2589 TypeScript does not, docs/tsrs.md, "The fast preset";
 /// `TSRS_DEAD_RETURN_INFERENCE=0` turns it off), and the locality assignment of files to checkers (static, a
 /// function of the program). The others never apply: the checker count is always given
 /// (`--checkers`), work stealing and file splitting are only in tsrs's own type-check pass (rbxts-rs checks with
