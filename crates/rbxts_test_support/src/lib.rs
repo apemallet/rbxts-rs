@@ -63,6 +63,15 @@ pub fn node_modules_or_skip(test: &str) -> Option<PathBuf> {
     }
 }
 
+/// The system's temporary directory by its real path. macOS reaches it through a link and GitHub's Windows machines by a
+/// short name, and a project under such a path has two names for each file.
+pub fn temp_dir() -> PathBuf {
+    let dir = std::env::temp_dir();
+    let real = std::fs::canonicalize(&dir).unwrap_or(dir);
+    let text = real.to_string_lossy();
+    text.strip_prefix(r"\\?\").map(PathBuf::from).unwrap_or(real)
+}
+
 /// Links `link` to the directory `target`: a junction on Windows (it needs no privileges, unlike a directory
 /// symlink), a symlink elsewhere.
 pub fn link_dir(link: &Path, target: &Path) {
@@ -137,7 +146,7 @@ pub struct TempDir {
 impl TempDir {
     /// A new, empty directory (one a killed run with the same process id left is removed first).
     pub fn new(label: &str) -> TempDir {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-{label}-{}", std::process::id()));
+        let root = temp_dir().join(format!("rbxts-rs-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         TempDir { root, links: Vec::new() }

@@ -83,7 +83,7 @@ fn build(
 ) -> (BTreeMap<String, Vec<u8>>, Vec<String>) {
     // one copy path for every config: the incremental state of a composite project (`project_references`) holds
     // absolute paths, which must be the same for its bytes to be compared
-    let root = std::env::temp_dir().join(format!("rbxts-rs-determinism-{label}-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-determinism-{label}-{}", std::process::id()));
     remove_copy(&root);
     std::fs::create_dir_all(&root).unwrap();
     for entry in std::fs::read_dir(fixture).unwrap() {
@@ -175,7 +175,7 @@ fn differences(
 /// enum and a namespace merged in one file (roblox-ts requires `moduleDetection: force`, so merged declarations never
 /// span files). Its configs are `exprs`'s.
 fn once_fixture(configs: &Path) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("rbxts-rs-determinism-once-src-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-determinism-once-src-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["src/shared/x", "src/shared/y"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();

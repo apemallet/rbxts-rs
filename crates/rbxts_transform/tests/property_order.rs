@@ -157,7 +157,8 @@ fn property_order_does_not_depend_on_checkers_or_rebuilds() {
     for checkers in [1, 4, 12] {
         for incremental in [false, true] {
             let label = format!("{checkers}{}", if incremental { "-inc" } else { "" });
-            let scratch = std::env::temp_dir().join(format!("rbxts-rs-props-watch-{label}-{}", std::process::id()));
+            let scratch =
+                rbxts_test_support::temp_dir().join(format!("rbxts-rs-props-watch-{label}-{}", std::process::id()));
             let results = big_stack(|| {
                 parity::run(
                     &ParityOptions {

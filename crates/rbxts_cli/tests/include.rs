@@ -41,7 +41,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(name: &str, node_modules: &Path) -> Fixture {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-include-{name}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-include-{name}-{}", std::process::id()));
         remove_tree(&root);
         let game = root.join("game");
         copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/include_game"), &game);

@@ -51,7 +51,7 @@ impl Project {
             rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
             return None;
         };
-        let root = std::env::temp_dir().join(format!("rbxts-rs-inputs-{label}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-inputs-{label}-{}", std::process::id()));
         parity::remove_tree(&root);
         parity::copy_tree(&fixtures().join("basic"), &root).unwrap();
         parity::junction(&root.join("node_modules"), &node_modules).unwrap();
@@ -185,7 +185,7 @@ fn watch_rebuilds_follow_the_recorded_inputs() {
         project.write("full/keep.txt", "k");
         std::fs::create_dir_all(project.0.join("target")).unwrap();
         parity::junction(&project.0.join("linked"), &project.0.join("target")).unwrap();
-        let outside = std::env::temp_dir().join(format!("rbxts-rs-inputs-outside-{}", std::process::id()));
+        let outside = rbxts_test_support::temp_dir().join(format!("rbxts-rs-inputs-outside-{}", std::process::id()));
         std::fs::create_dir_all(&outside).unwrap();
         parity::junction(&project.0.join("outside"), &outside).unwrap();
         project.write("finish-file.txt", "remove leftover\nremove full\nremove linked\nremove missing\n");
@@ -317,8 +317,8 @@ fn the_harness_with_recorded_inputs_equals_clean_builds() {
         };
         let script =
             parity::parse_script(&std::fs::read_to_string(fixtures().join("inputs.script.json")).unwrap()).unwrap();
-        let scratch =
-            std::env::temp_dir().join(format!("rbxts-rs-inputs-harness-{incremental}-{}", std::process::id()));
+        let scratch = rbxts_test_support::temp_dir()
+            .join(format!("rbxts-rs-inputs-harness-{incremental}-{}", std::process::id()));
         let plugins = plugins();
         let results = big_stack(|| {
             let options = ParityOptions {

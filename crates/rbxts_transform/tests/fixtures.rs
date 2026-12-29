@@ -157,7 +157,7 @@ struct TempProject {
 impl TempProject {
     /// A copy of `fixture` without its `expected*/` folders and `links.json` (and any `node_modules` or `out`).
     fn copy_of(fixture: &Path, label: &str) -> TempProject {
-        let root = std::env::temp_dir().join(format!("rbxts-rs-fixture-{label}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-fixture-{label}-{}", std::process::id()));
         // a copy left by a killed run of the same process id
         let _ = std::fs::remove_dir_all(&root);
         let project = TempProject { root, links: Vec::new() };

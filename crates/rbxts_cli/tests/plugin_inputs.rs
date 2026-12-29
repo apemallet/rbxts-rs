@@ -54,7 +54,7 @@ impl Project {
             return None;
         }
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/basic");
-        let root = std::env::temp_dir().join(format!("rbxts-rs-cli-inputs-{label}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-inputs-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         copy_dir(&fixture, &root);
         let project = Project(root);

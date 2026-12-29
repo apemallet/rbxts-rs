@@ -89,7 +89,7 @@ impl Project {
             rbxts_test_support::skip(module_path!(), "no node_modules with the roblox-ts tests' packages");
             return None;
         };
-        let root = std::env::temp_dir().join(format!("rbxts-rs-plugins-{label}-{}", std::process::id()));
+        let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-plugins-{label}-{}", std::process::id()));
         let project = Project { root };
         project.clean();
         std::fs::create_dir_all(&project.root).unwrap();
@@ -969,7 +969,7 @@ fn plugin_panics_outside_the_transform_fail_the_build() {
 #[test]
 fn artifacts_cannot_escape_through_links_or_alias_a_luau_output() {
     let Some(project) = Project::new("sneaky") else { return };
-    let outside = std::env::temp_dir().join(format!("rbxts-rs-plugins-outside-{}", std::process::id()));
+    let outside = rbxts_test_support::temp_dir().join(format!("rbxts-rs-plugins-outside-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&outside);
     std::fs::create_dir_all(&outside).unwrap();
     let link = project.root.join("link");

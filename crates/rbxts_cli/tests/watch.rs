@@ -84,7 +84,7 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/basic");
-    let root = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     copy_dir(&fixture, &root);
     // the plain command line has no stamp plugin
@@ -240,7 +240,7 @@ fn the_watcher_sees_directories_moved_in_and_packages_installed() {
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/basic");
-    let base = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-pkg-{}", std::process::id()));
+    let base = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-pkg-{}", std::process::id()));
     let root = base.join("project");
     let outside = base.join("outside");
     let _ = std::fs::remove_dir_all(&base);
@@ -326,7 +326,7 @@ fn linked_project(label: &str) -> Option<(PathBuf, PathBuf, Vec<PathBuf>)> {
         return None;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/basic");
-    let base = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-{label}-{}", std::process::id()));
+    let base = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-{label}-{}", std::process::id()));
     let root = base.join("project");
     let _ = std::fs::remove_dir_all(&base);
     copy_dir(&fixture, &root);
@@ -967,7 +967,7 @@ fn edits_in_a_referenced_project_are_seen() {
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/references");
-    let base = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-refs-{}", std::process::id()));
+    let base = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-refs-{}", std::process::id()));
     let root = base.join("project");
     let _ = std::fs::remove_dir_all(&base);
     copy_dir(&fixture, &root);
@@ -1012,7 +1012,7 @@ fn the_first_build_starts_no_second_one() {
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/midsolution");
-    let base = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-first-{}", std::process::id()));
+    let base = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-first-{}", std::process::id()));
     let root = base.join("project");
     let _ = std::fs::remove_dir_all(&base);
     copy_dir(&fixture, &root);
@@ -1039,7 +1039,7 @@ fn a_new_file_a_referenced_project_includes_is_seen() {
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/midsolution");
-    let base = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-include-{}", std::process::id()));
+    let base = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-include-{}", std::process::id()));
     let root = base.join("project");
     let _ = std::fs::remove_dir_all(&base);
     copy_dir(&fixture, &root);
@@ -1166,7 +1166,7 @@ fn the_tsconfig_pretty_option_colours_the_watch_status_lines_and_prints_the_summ
         return;
     }
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rbxts_transform/tests/watch_fixtures/basic");
-    let root = std::env::temp_dir().join(format!("rbxts-rs-cli-watch-pretty-{}", std::process::id()));
+    let root = rbxts_test_support::temp_dir().join(format!("rbxts-rs-cli-watch-pretty-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     copy_dir(&fixture, &root);
     let tsconfig = std::fs::read_to_string(root.join("tsconfig.json")).unwrap();
