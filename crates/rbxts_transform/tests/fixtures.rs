@@ -77,6 +77,10 @@
 //! - `junction_workspace`: a bun / pnpm isolated workspace (`packages/game` and its sibling `packages/core`, both
 //!   linking `@rbxts/services` from `node_modules/.store`): the first link met is game's own.
 //!   `junction_workspace_core_first` imports `core` before `services`: game's link still comes first.
+//! - `hoisted_workspace`: a workspace with its packages in the root's `node_modules`, which the game's `typeRoots` name:
+//!   as bun and npm install it (`hoisted`), and with pnpm's links in each project beside them (`linked`). roblox-ts
+//!   refuses both, so `expected/` is rbxts-rs's. `preserved_links_workspace`: the same with `preserveSymlinks`, where a
+//!   package is first met through another package's link.
 //! - `junction_roblox_types`: Roblox types through a linked `node_modules`, `@rbxts` scope, each package, and a pnpm
 //!   store: possibly-undefined call arguments of Roblox functions keep their parentheses (a void call, a `Callback`
 //!   call: `tonumber((f()))`), and Roblox builtins (`string.char`, `SetAttribute`) stay stable lookups for the
@@ -472,6 +476,16 @@ fn junction_interleaved_type_refs() {
 #[test]
 fn junction_workspace_core_first() {
     check("junction_workspace_core_first");
+}
+
+#[test]
+fn preserved_links_workspace() {
+    check("preserved_links_workspace");
+}
+
+#[test]
+fn hoisted_workspace() {
+    check("hoisted_workspace");
 }
 
 #[test]

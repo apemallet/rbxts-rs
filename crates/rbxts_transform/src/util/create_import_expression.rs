@@ -99,10 +99,44 @@ fn get_relative_import(source_rbx_path: &RbxPath, module_rbx_path: &RbxPath) -> 
     path_expressions
 }
 
-fn validate_module(state: &TransformState<'_>, scope: &str) -> bool {
-    let scoped_modules = nodepath::join(&[&state.services.data.node_modules_path, scope]);
-    let scoped_modules = nodepath::normalize(&scoped_modules);
-    state.services.type_roots.iter().any(|type_root| nodepath::normalize(type_root) == scoped_modules)
+/// rbxts-rs: the path to a package's file through a type root, when `path` goes through another link to that package.
+///
+/// In a workspace whose type roots are at its root, pnpm also links each project's packages into the project's own
+/// `node_modules`, and TypeScript finds them there first. With `preserveSymlinks` it can also find a package through
+/// another one's (`node_modules/@scope/a/node_modules/@scope/b`), a path that an installed package does not have.
+/// Rojo syncs the ones in the type roots, so an import has to name those. A package with another version there is not
+/// the same folder, and keeps its path.
+fn path_through_type_root(state: &mut TransformState<'_>, path: String) -> String {
+    let services = state.services;
+    let normalized = path.replace('\\', "/");
+    if services.package_dir_and_scope(&path).is_some_and(|(dir, scope)| {
+        services.is_type_root(dir, &scope) && !normalized[dir.len()..].contains("/node_modules/")
+    }) {
+        return path;
+    }
+    // `path` is `<...>/node_modules/<scope>/<name>/<rest>`
+    let Some(start) = normalized.rfind("/node_modules/").map(|i| i + "/node_modules/".len()) else { return path };
+    let mut parts = normalized[start..].splitn(3, '/');
+    let (Some(scope), Some(name), Some(rest)) = (parts.next(), parts.next(), parts.next()) else { return path };
+    let package = &normalized[..normalized.len() - rest.len() - 1];
+
+    let installed = match state.multi_transform_state.packages_in_type_roots.get(package) {
+        Some(installed) => installed.clone(),
+        None => {
+            let fs = state.program.host().fs();
+            let real_path = |path: &str| fs.realpath(&tsrs_core::tspath::normalize_path(path));
+            let real = real_path(package);
+            let installed = services
+                .type_roots
+                .iter()
+                .filter(|type_root| nodepath::basename(type_root) == scope)
+                .map(|type_root| nodepath::join(&[type_root, name]))
+                .find(|candidate| real_path(candidate) == real);
+            state.multi_transform_state.packages_in_type_roots.insert(package.to_owned(), installed.clone());
+            installed
+        }
+    };
+    installed.map_or(path, |installed| nodepath::join(&[&installed, rest]))
 }
 
 fn relative_to_project(state: &TransformState<'_>, path: &str) -> String {
@@ -116,26 +150,26 @@ fn get_node_modules_import_parts(
     module_out_path: &str,
     module_filename: &str,
 ) -> Vec<Expr> {
-    let node_modules_path = state.services.data.node_modules_path.clone();
-    let relative_path = nodepath::relative(&node_modules_path, module_out_path);
-    let module_scope = relative_path.split(['/', '\\']).next().unwrap_or_default().to_owned();
-
-    if !rbxts_project::setup::is_path_descendant_of(module_out_path, &node_modules_path) {
+    // rbxts-rs: any `node_modules` that a type root is in, where roblox-ts knows only the project's own
+    let Some((package_dir, module_scope)) = state.services.package_dir_and_scope(module_out_path) else {
+        let node_modules_path = &state.services.data.node_modules_path;
+        let relative_path = nodepath::relative(node_modules_path, module_out_path);
         let virtual_path = state.guess_virtual_path(module_filename);
         state.add_diagnostic(errors::failed_symlink_resolve(
             module_specifier,
-            &node_modules_path,
+            node_modules_path,
             module_filename,
             virtual_path.as_deref(),
             &relative_path,
         ));
         return vec![Expr::None];
-    } else if !module_scope.starts_with('@') {
+    };
+    if !module_scope.starts_with('@') {
         state.add_diagnostic(errors::no_unscoped_module(module_specifier));
         return vec![Expr::None];
     }
 
-    if !validate_module(state, &module_scope) {
+    if !state.services.is_type_root(package_dir, &module_scope) {
         state.add_diagnostic(errors::no_invalid_scope(module_specifier));
         return vec![Expr::None];
     }
@@ -285,6 +319,7 @@ pub fn get_import_parts_of_path(
     };
 
     if reference_path.is_none() && is_inside_node_modules(&virtual_path) {
+        let virtual_path = path_through_type_root(state, virtual_path);
         let mapped_path = state.services.node_modules_main_for(&virtual_path).map(str::to_owned);
         let module_out_path =
             state.services.path_translator.get_import_path(mapped_path.as_deref().unwrap_or(&virtual_path), true);

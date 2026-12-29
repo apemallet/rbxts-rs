@@ -290,8 +290,8 @@ pub fn is_roblox_type(state: &mut TransformState<'_>, t: P<Type>) -> bool {
     symbol.declarations().iter().any(|&d| is_in_rbxts_types(state, d))
 }
 
-/// Whether `declaration` is in `node_modules/@rbxts/types` (cached per file): its file lies under the project's
-/// `node_modules/@rbxts/types`, or under that folder's real path.
+/// Whether `declaration` is in `node_modules/@rbxts/types` (cached per file): its file lies under the
+/// `@rbxts/types` of one of the project's `package_dirs`, or under that folder's real path.
 ///
 /// rbxts-rs: roblox-ts tests only the first, against the path as the program spells it: the file's real path, as
 /// TypeScript resolves links unless `preserveSymlinks` is set. With `node_modules`, `node_modules/@rbxts` or
@@ -305,19 +305,19 @@ pub fn is_in_rbxts_types(state: &mut TransformState<'_>, declaration: P<Node>) -
     if let Some(&cached) = state.multi_transform_state.is_rbxts_types_file_cache.get(&file) {
         return cached;
     }
-    let types_path = rbxts_project::nodepath::join(&[&state.services.data.node_modules_path, RBXTS_SCOPE, "types"]);
     let file_name = file.get().file_name();
-    let result = rbxts_project::setup::is_path_descendant_of(file_name, &types_path) || {
-        let real = match &state.multi_transform_state.rbxts_types_real_path {
-            Some(real) => real.clone(),
-            None => {
-                let real = state.program.host().fs().realpath(&tsrs_core::tspath::normalize_path(&types_path));
-                state.multi_transform_state.rbxts_types_real_path = Some(real.clone());
-                real
-            }
-        };
-        rbxts_project::setup::is_path_descendant_of(file_name, &real)
-    };
+    let fs = state.program.host().fs();
+    let types_paths = state.multi_transform_state.rbxts_types_paths.get_or_insert_with(|| {
+        let package_dirs = state.services.package_dirs.iter();
+        package_dirs
+            .flat_map(|dir| {
+                let path = rbxts_project::nodepath::join(&[dir, RBXTS_SCOPE, "types"]);
+                let real = fs.realpath(&tsrs_core::tspath::normalize_path(&path));
+                [path, real]
+            })
+            .collect()
+    });
+    let result = types_paths.iter().any(|path| rbxts_project::setup::is_path_descendant_of(file_name, path));
     state.multi_transform_state.is_rbxts_types_file_cache.insert(file, result);
     result
 }

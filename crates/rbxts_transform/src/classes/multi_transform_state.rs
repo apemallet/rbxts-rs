@@ -47,8 +47,10 @@ pub struct MultiTransformState {
     /// rbxts-rs: whether a declaration file is under `node_modules/@rbxts/types` or its real path (`isRobloxType`,
     /// `isBuiltinDeclaration`; `is_in_rbxts_types`).
     pub is_rbxts_types_file_cache: FxHashMap<P<SourceFile>, bool>,
-    /// rbxts-rs: the real path of `node_modules/@rbxts/types`, made on first use.
-    pub rbxts_types_real_path: Option<String>,
+    /// rbxts-rs: every `@rbxts/types` folder of the project's `package_dirs` and its real path, made on first use.
+    pub rbxts_types_paths: Option<Vec<String>>,
+    /// rbxts-rs: a package folder that no type root has -> the same package's folder in a type root, if one has it.
+    pub packages_in_type_roots: FxHashMap<String, Option<String>>,
     /// rbxts-rs: the checker's emit resolver, made on first use ([`MultiTransformState::emit_resolver`]).
     emit_resolver: Option<P<EmitResolver>>,
     /// rbxts-rs: TypeScript 5's symlinked directories by real path for `guessVirtualPath`, and the program they are

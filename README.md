@@ -16,8 +16,7 @@ It checks types with [tsrs](https://github.com/oxc-project/tsrs), the Rust port 
 - **The same output as roblox-ts.** Where it differs, it fixes a bug, and
   [the list](crates/rbxts_bench/parity/divergences.json) says which.
 - **One simple install** on Windows, macOS and Linux.
-- **Any package manager:** npm, pnpm and Bun, in a single game or a workspace. Bun workspaces that keep their packages
-  at the root don't work yet.
+- **Any package manager:** npm, pnpm and Bun, in a single game or a [workspace](docs/workspaces.md).
 - **Maintained:** something broken or missing? Open an [issue](https://github.com/apemallet/rbxts-rs/issues).
 
 ## Install
