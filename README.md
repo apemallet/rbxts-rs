@@ -1,5 +1,10 @@
 # rbxts-rs
 
+[![TypeScript](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fapemallet%2Frbxts-rs%2Fmain%2FCargo.toml&query=%24.workspace.dependencies.tsrs_core.tag&label=TypeScript&logo=typescript&logoColor=white&color=3178c6)](https://github.com/oxc-project/tsrs/releases)
+[![Release](https://img.shields.io/github/v/release/apemallet/rbxts-rs?label=release)](https://github.com/apemallet/rbxts-rs/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/apemallet/rbxts-rs/ci.yml?branch=main&label=CI)](https://github.com/apemallet/rbxts-rs/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/apemallet/rbxts-rs)](LICENSE)
+
 The [roblox-ts](https://github.com/roblox-ts/roblox-ts) compiler rewritten in Rust. Same TypeScript, same `rbxtsc`
 command and same Luau output, many times faster.
 
