@@ -21,6 +21,11 @@ build:
 test *filter:
     cargo nextest run --workspace --cargo-profile measure {{ filter }}
 
+# run roblox-ts's own tests with rbxtsc, at the commit we are level with or at another, e.g. `master`. Needs rojo and lune
+[group("dev")]
+test-roblox-ts ref="": build
+    node tools/roblox-ts-tests.mjs {{ ref }}
+
 # format the code
 [group("dev")]
 format:

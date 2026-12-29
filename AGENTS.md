@@ -23,6 +23,7 @@ A TypeScript to Luau compiler for Roblox in Rust, a descendant of roblox-ts. The
 - `just setup`: once, for the packages that the tests need.
 - `just build`: an optimized `rbxtsc` in `target/measure`, quicker to build than a release.
 - `just test [filter]`: the tests.
+- `just test-roblox-ts [ref]`: roblox-ts's own tests, built with rbxtsc. `tools/roblox-ts-commit` is the commit we are level with.
 - `just ci`: everything a pull request is checked for. Run it before you call a change done.
 
 ## Pull requests and releases
