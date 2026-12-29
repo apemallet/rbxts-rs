@@ -185,6 +185,7 @@ impl Project {
             options,
             rojo_config_path: None,
             warnings: Vec::new(),
+            output_folders: Vec::new(),
         };
         let translator = PathTranslator::new(self.text("src"), self.text("out"), None, false, false);
         let compiler_options = CompilerOptions { out_dir: self.text("out"), ..CompilerOptions::default() };

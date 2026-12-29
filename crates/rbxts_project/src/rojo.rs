@@ -198,6 +198,25 @@ fn io_error(what: &str, path: &str, e: &std::io::Error) -> RojoError {
     RojoError(format!("{what} \"{path}\": {e}"))
 }
 
+/// An output folder, and the source folder whose files it gets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputFolder {
+    /// `outDir`.
+    pub out_dir: String,
+    /// The source root.
+    pub root_dir: String,
+    /// The folders in the source root that are copied: `rootDir` or the `rootDirs`.
+    pub copied: Vec<String>,
+}
+
+impl OutputFolder {
+    /// The build copies `source`, or something in it.
+    fn has_copy_of(&self, source: &str) -> bool {
+        let within = |path: &str, dir: &str| path == dir || is_path_descendant_of(path, dir);
+        self.copied.iter().any(|dir| within(source, dir) || within(dir, source))
+    }
+}
+
 /// A Rojo project read into partitions (synced directories) and single-file mounts.
 #[derive(Clone, Debug, Default)]
 pub struct RojoResolver {
@@ -207,6 +226,8 @@ pub struct RojoResolver {
     /// Every project file the resolver read or looked for, in reading order (watched and hashed by incremental and
     /// watch builds: a nested project file's edit changes the resolver).
     config_files: Vec<String>,
+    /// The sources of the project files that the build copies into an output folder. They were read there.
+    copied_config_files: Vec<String>,
     /// The tree's root `$className` is `DataModel` (any nested project's counts too, as in the package).
     pub is_game: bool,
 }
@@ -218,6 +239,12 @@ struct Builder {
     file_path_to_rbx_path: HashMap<String, RbxPath>,
     warnings: Vec<String>,
     config_files: Vec<String>,
+    copied_config_files: Vec<String>,
+    /// rbxts-rs: folders that the build writes. Their project files are copies, so they are read at the source: a
+    /// first build has no copy yet, and an old one may be out of date.
+    output_folders: Vec<OutputFolder>,
+    /// What the build leaves out of its copies: the output folders themselves, and the project file.
+    not_copied: Vec<String>,
     is_game: bool,
     /// Directories being searched, to stop at a symbolic-link cycle (where the package recurses until the stack
     /// overflows). Canonical paths, computed only once a link is met.
@@ -257,9 +284,13 @@ impl RojoResolver {
         Ok(FoundRojoConfig { path: candidates.into_iter().next(), warnings })
     }
 
-    /// `RojoResolver.fromPath`: reads the project file and everything it mounts.
-    pub fn from_path(rojo_config_file_path: &str) -> Result<RojoResolver, RojoError> {
-        let mut b = Builder::new();
+    /// `RojoResolver.fromPath`: reads the project file and everything it mounts. What it mounts of the
+    /// `output_folders` is read at the source.
+    pub fn from_path(rojo_config_file_path: &str, output_folders: &[OutputFolder]) -> Result<RojoResolver, RojoError> {
+        let mut b = Builder::new(output_folders);
+        // the build doesn't write its own project file
+        b.output_folders.retain(|f| !is_path_descendant_of(rojo_config_file_path, &f.out_dir));
+        b.not_copied.push(nodepath::resolve(&[rojo_config_file_path]));
         b.parse_config(&nodepath::resolve(&[rojo_config_file_path]), true)?;
         Ok(b.finish())
     }
@@ -269,12 +300,23 @@ impl RojoResolver {
     pub fn synthetic(base_path: &str) -> Result<RojoResolver, RojoError> {
         let mut tree = Map::new();
         tree.insert("$path".into(), Value::String(base_path.into()));
-        Self::from_tree(base_path, &Value::Object(tree))
+        Self::from_tree(base_path, &Value::Object(tree), &[])
+    }
+
+    /// [`RojoResolver::synthetic`] for the output folder of the project itself.
+    pub fn synthetic_output(output: &OutputFolder) -> Result<RojoResolver, RojoError> {
+        let mut tree = Map::new();
+        tree.insert("$path".into(), Value::String(output.out_dir.clone()));
+        Self::from_tree(&output.out_dir, &Value::Object(tree), std::slice::from_ref(output))
     }
 
     /// `RojoResolver.fromTree`: a resolver for an in-memory tree, with `$path`s relative to `base_path`.
-    pub fn from_tree(base_path: &str, tree: &Value) -> Result<RojoResolver, RojoError> {
-        let mut b = Builder::new();
+    pub fn from_tree(
+        base_path: &str,
+        tree: &Value,
+        output_folders: &[OutputFolder],
+    ) -> Result<RojoResolver, RojoError> {
+        let mut b = Builder::new(output_folders);
         b.parse_tree(base_path, "", tree, true)?;
         Ok(b.finish())
     }
@@ -287,6 +329,11 @@ impl RojoResolver {
     /// Every project file read or looked for (missing ones included), in reading order.
     pub fn config_files(&self) -> &[String] {
         &self.config_files
+    }
+
+    /// The sources of the project files that the build copies into an output folder.
+    pub fn copied_config_files(&self) -> &[String] {
+        &self.copied_config_files
     }
 
     /// Synced directories, most recently discovered first (the order lookups try them).
@@ -453,9 +500,31 @@ fn entry_kind(entry: &fs::DirEntry, directory: &str, name: &str) -> Result<(Kind
     Ok((kind, is_link))
 }
 
+/// Where a [`Builder`] reads a path.
+enum ReadAt {
+    Itself(String),
+    /// In an output folder: at what the build copies there.
+    Source(String),
+    /// In an output folder, and nothing that the build puts there.
+    Nowhere,
+}
+
+impl ReadAt {
+    fn path(self) -> Option<String> {
+        match self {
+            ReadAt::Itself(path) | ReadAt::Source(path) => Some(path),
+            ReadAt::Nowhere => None,
+        }
+    }
+}
+
 impl Builder {
-    fn new() -> Self {
+    fn new(output_folders: &[OutputFolder]) -> Self {
         Builder {
+            copied_config_files: Vec::new(),
+            // with the source root `.`, both are below it
+            not_copied: output_folders.iter().map(|f| f.out_dir.clone()).collect(),
+            output_folders: output_folders.iter().filter(|f| f.out_dir != f.root_dir).cloned().collect(),
             rbx_path: Vec::new(),
             partitions: Vec::new(),
             file_path_to_rbx_path: HashMap::new(),
@@ -475,20 +544,40 @@ impl Builder {
             file_path_to_rbx_path: self.file_path_to_rbx_path,
             warnings: self.warnings,
             config_files: self.config_files,
+            copied_config_files: self.copied_config_files,
             is_game: self.is_game,
         }
     }
 
+    /// Where a path is read.
+    fn read_at(&self, path: &str) -> ReadAt {
+        let Some(folder) = self.output_folders.iter().find(|f| is_path_descendant_of(path, &f.out_dir)) else {
+            return ReadAt::Itself(path.to_owned());
+        };
+        let source = nodepath::resolve(&[&folder.root_dir, &nodepath::relative(&folder.out_dir, path)]);
+        if self.not_copied.contains(&source) || !folder.has_copy_of(&source) {
+            return ReadAt::Nowhere;
+        }
+        ReadAt::Source(source)
+    }
+
+    fn add_config_file(&mut self, path: &str) {
+        match self.read_at(path) {
+            ReadAt::Itself(path) => self.config_files.push(path),
+            ReadAt::Source(source) => self.copied_config_files.push(source),
+            ReadAt::Nowhere => {}
+        }
+    }
+
     fn parse_config(&mut self, rojo_config_file_path: &str, do_not_push: bool) -> Result<(), RojoError> {
-        self.config_files.push(rojo_config_file_path.to_owned());
-        if !recorded::exists(rojo_config_file_path) {
+        self.add_config_file(rojo_config_file_path);
+        let Some(file) = self.read_at(rojo_config_file_path).path().filter(|f| recorded::exists(f)) else {
             self.warnings.push(format!("RojoResolver: Path does not exist \"{rojo_config_file_path}\""));
             return Ok(());
-        }
-        let text = recorded::read_to_string(rojo_config_file_path)
-            .map_err(|e| io_error("cannot read", rojo_config_file_path, &e))?;
-        let config: Value = serde_json::from_str(&text)
-            .map_err(|e| RojoError(format!("invalid JSON in \"{rojo_config_file_path}\": {e}")))?;
+        };
+        let text = recorded::read_to_string(&file).map_err(|e| io_error("cannot read", &file, &e))?;
+        let config: Value =
+            serde_json::from_str(&text).map_err(|e| RojoError(format!("invalid JSON in \"{file}\": {e}")))?;
         match validate_rojo_config(&config) {
             Ok(()) => {
                 let key = rojo_config_file_path.to_lowercase();
@@ -575,11 +664,11 @@ impl Builder {
         let item_path = convert_to_luau(item_path);
         // a project file contributes its tree at the mount point, without adding its project name
         if is_rojo_project_file_name(nodepath::basename(&item_path)) {
-            if recorded::exists(&item_path) {
+            if self.read_at(&item_path).path().is_some_and(recorded::exists) {
                 self.parse_config(&item_path, true)?;
             } else {
                 // its creation changes the resolver
-                self.config_files.push(item_path);
+                self.add_config_file(&item_path);
             }
             return Ok(());
         }
@@ -588,12 +677,17 @@ impl Builder {
             self.file_path_to_rbx_path.insert(item_path.clone(), self.rbx_path.clone());
             return Ok(());
         }
-        let is_directory = recorded::metadata(&item_path).is_ok_and(|m| m.is_dir());
-        if is_directory && read_dir_names(&item_path)?.iter().any(|n| n == ROJO_DEFAULT_NAME) {
-            return self.parse_config(&nodepath::join(&[&item_path, ROJO_DEFAULT_NAME]), true);
+        let directory = self.read_at(&item_path).path().filter(|d| recorded::metadata(d).is_ok_and(|m| m.is_dir()));
+        if let Some(directory) = &directory {
+            let project_file = nodepath::join(&[&item_path, ROJO_DEFAULT_NAME]);
+            if !matches!(self.read_at(&project_file), ReadAt::Nowhere)
+                && read_dir_names(directory)?.iter().any(|n| n == ROJO_DEFAULT_NAME)
+            {
+                return self.parse_config(&project_file, true);
+            }
         }
         self.partitions.push(Partition { fs_path: item_path.clone(), rbx_path: self.rbx_path.clone() });
-        if is_directory {
+        if directory.is_some() {
             self.search_directory(&item_path, None)?;
         }
         Ok(())
@@ -601,14 +695,26 @@ impl Builder {
 
     /// Looks for nested project files below a partition; files themselves need no walk (lookups are by path).
     fn search_directory(&mut self, directory: &str, item: Option<&str>) -> Result<(), RojoError> {
-        let entries = read_dir_entries(directory)?;
+        let read_at = self.read_at(directory);
+        let is_copy = matches!(read_at, ReadAt::Source(_));
+        let Some(read_at) = read_at.path() else { return Ok(()) };
+        let mut entries = read_dir_entries(&read_at)?;
+        if is_copy {
+            // without what the build does not copy, and links that lead nowhere
+            entries.retain(|(name, entry)| {
+                name != "node_modules"
+                    && name != ".git"
+                    && !matches!(self.read_at(&nodepath::join(&[directory, name])), ReadAt::Nowhere)
+                    && crate::links::metadata(&entry.path()).is_ok()
+            });
+        }
         if entries.iter().any(|(name, _)| name == ROJO_DEFAULT_NAME) {
             return self.parse_config(&nodepath::join(&[directory, ROJO_DEFAULT_NAME]), false);
         }
         if let Some(item) = item {
             self.rbx_path.push(item.to_owned());
         }
-        self.search_stack.push((PathBuf::from(directory), None));
+        self.search_stack.push((PathBuf::from(read_at), None));
         let result = self.search_entries(directory, &entries);
         self.search_stack.pop();
         result?;
@@ -634,8 +740,8 @@ impl Builder {
         for (name, kind, is_link) in &kinds {
             if *kind == Kind::Dir {
                 let child_path = nodepath::join(&[directory, name]);
-                if *is_link {
-                    self.check_link_cycle(&child_path)?;
+                if *is_link && let Some(link) = self.read_at(&child_path).path() {
+                    self.check_link_cycle(&link)?;
                 }
                 self.search_directory(&child_path, Some(name))?;
             }
@@ -798,15 +904,53 @@ mod tests {
         for (value, text) in [(json!(null), "null"), (json!("abc"), "\"abc\""), (json!([null]), "null")] {
             let config = json!({"name": "x", "tree": {"$className": "DataModel", "A": {"": value.clone()}}});
             assert!(validate_rojo_config(&config).is_ok());
-            let Err(error) = RojoResolver::from_tree("/p", &config["tree"]) else { panic!("an error") };
+            let Err(error) = RojoResolver::from_tree("/p", &config["tree"], &[]) else { panic!("an error") };
             let entry = if value.is_array() { "[\"A\",\"\",\"0\"]" } else { "[\"A\",\"\"]" };
             assert_eq!(error.0, format!("the tree entry {entry} is {text}, which roblox-ts cannot read"));
         }
         for value in [json!(5), json!(false), json!(""), json!([1, true])] {
             let config = json!({"name": "x", "tree": {"$className": "DataModel", "A": {"": value}, "A\nB": 1}});
             assert!(validate_rojo_config(&config).is_ok());
-            assert!(RojoResolver::from_tree("/p", &config["tree"]).is_ok());
+            assert!(RojoResolver::from_tree("/p", &config["tree"], &[]).is_ok());
         }
+    }
+
+    #[test]
+    fn projects_that_the_build_copies_are_read_at_their_source() {
+        let dir = std::env::temp_dir().join(format!("rbxts-rs-rojo-copies-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let at = |path: &str| nodepath::resolve(&[&dir.to_string_lossy(), path]);
+        let project = |tree: Value| json!({"name": "x", "tree": tree}).to_string();
+        for folder in ["src/lib/inner", "out/lib", "out/old"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        fs::write(at("default.project.json"), project(json!({"Shared": {"$path": "out"}}))).unwrap();
+        fs::write(at("src/lib/default.project.json"), project(json!({"new": {"$path": "inner"}}))).unwrap();
+        // left from an earlier build
+        fs::write(at("out/lib/default.project.json"), project(json!({"stale": {"$path": "inner"}}))).unwrap();
+        fs::write(at("out/old/default.project.json"), project(json!({"stale": {"$path": "."}}))).unwrap();
+
+        let output = OutputFolder { out_dir: at("out"), root_dir: at("src"), copied: vec![at("src")] };
+        let resolver = RojoResolver::from_path(&at("default.project.json"), &[output]).unwrap();
+        let path = |file: &str| resolver.get_rbx_path_from_file_path(&at(file)).unwrap().join(".");
+        assert_eq!(path("out/lib/inner/a.luau"), "Shared.x.new.a");
+        assert_eq!(path("out/old/b.luau"), "Shared.old.b");
+        assert_eq!(resolver.config_files(), [at("default.project.json")]);
+        assert_eq!(resolver.copied_config_files(), [at("src/lib/default.project.json")]);
+
+        // a source root that holds the output folder and the project file
+        fs::write(at("default.project.json"), project(json!({"All": {"$path": "out"}}))).unwrap();
+        fs::create_dir_all(at("tests/sub")).unwrap();
+        fs::write(at("tests/default.project.json"), project(json!({"new": {"$path": "sub"}}))).unwrap();
+        for (copied, tests) in [(at("."), "All.x.new.a"), (at("src"), "All.tests.sub.a")] {
+            let output = OutputFolder { out_dir: at("out"), root_dir: at("."), copied: vec![copied] };
+            let resolver = RojoResolver::from_path(&at("default.project.json"), &[output]).unwrap();
+            let path = |file: &str| resolver.get_rbx_path_from_file_path(&at(file)).unwrap().join(".");
+            assert_eq!(path("out/src/lib/inner/a.luau"), "All.src.x.new.a");
+            assert_eq!(path("out/b.luau"), "All.b");
+            assert_eq!(path("out/tests/sub/a.luau"), tests);
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

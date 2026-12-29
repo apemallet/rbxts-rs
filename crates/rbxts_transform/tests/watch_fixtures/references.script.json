@@ -95,6 +95,26 @@
 		{
 			"name": "common fixed: every project builds the edits made while it failed",
 			"do": [{ "patch": { "file": "projects/common/src/index.ts", "find": "export function add(value: nmber)", "replace": "export function add(value: number)" } }]
+		},
+		{
+			"name": "a nested Rojo project in a referenced project names a folder of its output",
+			"do": [
+				{"write": {"file": "projects/common/src/deep/inner/value.ts", "text": "export const value = 1;\n"}},
+				{"write": {"file": "projects/common/src/deep/default.project.json", "text": "{\"name\": \"deep\", \"tree\": {\"$className\": \"Folder\", \"first\": {\"$path\": \"inner\"}}}\n"}},
+				{"write": {"file": "src/deep.ts", "text": "import { value } from \"../projects/common/src/deep/inner/value\";\n\nexport const deep = value;\n"}}
+			]
+		},
+		{
+			"name": "the nested Rojo project gives the folder another name",
+			"do": [
+				{"write": {"file": "projects/common/src/deep/default.project.json", "text": "{\"name\": \"deep\", \"tree\": {\"$className\": \"Folder\", \"second\": {\"$path\": \"inner\"}}}\n"}}
+			]
+		},
+		{
+			"name": "the nested Rojo project is deleted, and its copy with it",
+			"do": [
+				{"delete": "projects/common/src/deep/default.project.json"}
+			]
 		}
 	]
 }

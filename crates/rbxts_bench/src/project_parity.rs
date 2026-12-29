@@ -510,7 +510,7 @@ pub fn compare_dump(dump: &Value, max_diffs: usize, timing_runs: usize) -> Repor
             let mut setup_times = Vec::new();
             for _ in 0..args.runs.max(1) {
                 let start = Instant::now();
-                let _ = RojoResolver::from_path(rojo);
+                let _ = RojoResolver::from_path(rojo, &[]);
                 resolver_times.push(ms(start.elapsed()));
                 let start = Instant::now();
                 let _ = project.setup(tsconfig, &overrides);

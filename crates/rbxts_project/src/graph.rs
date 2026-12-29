@@ -30,7 +30,7 @@ use tsrs_vfs::{FS, bundled, osvfs};
 
 use crate::nodepath;
 use crate::path_translator::PathTranslator;
-use crate::rojo::{RbxPath, RojoResolver};
+use crate::rojo::{OutputFolder, RbxPath, RojoResolver};
 use crate::setup::{
     self, ProjectData, ProjectError, ProjectOptionLayer, ProjectOptions, ProjectType, build_info_path,
     create_path_translator, get_root_dirs, is_path_descendant_of,
@@ -422,15 +422,20 @@ impl ProjectGraph {
     /// share its resolver).
     fn validate_reference_rojo_paths(&mut self, case_sensitive: bool) -> Result<(), GraphError> {
         let key = |path: &str| reference_key(path, case_sensitive);
+        let output_folders: Vec<OutputFolder> =
+            self.nodes.iter().filter_map(|n| n.path_translator.as_ref()?.output_folder(&n.options)).collect();
         let mut resolvers: HashMap<String, Option<RojoResolver>> = HashMap::new();
         for node in &self.nodes {
             if let Some(path) = &node.data.rojo_config_path {
-                resolvers.entry(key(path)).or_insert_with(|| RojoResolver::from_path(path).ok());
+                resolvers.entry(key(path)).or_insert_with(|| RojoResolver::from_path(path, &output_folders).ok());
                 self.config_paths.push(path.clone());
                 if let Some(Some(resolver)) = resolvers.get(&key(path)) {
                     self.config_paths.extend(resolver.config_files().iter().cloned());
                 }
             }
+        }
+        for node in &mut self.nodes {
+            node.data.output_folders.clone_from(&output_folders);
         }
         let resolver_of = |node: &ProjectNode| -> Option<(String, &RojoResolver)> {
             let path = node.data.rojo_config_path.as_ref()?;

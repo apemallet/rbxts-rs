@@ -16,8 +16,9 @@
 //! - **What counts.** In the output roots, this watcher's own writes and deletions never do. A JSON file the load
 //!   read whose text is the same again under the same name never does (a package manager rewriting package.json as
 //!   it was; a case-only rename does count). Config files and build inputs always; under the output roots (never a
-//!   root holding the project, a source root or the tsconfig) or the include folder only Rojo project files in a
-//!   folder the resolvers search (as roblox-ts's `isRojoConfigDirectory`); then: anything in the include source; a
+//!   root holding the project, a source root or the tsconfig) or the include folder only an output that is no longer
+//!   as the build left it (a Rojo project file there is a copy, read at its source); then: anything in the include
+//!   source; a
 //!   path the load read, or a missing directory on the way to one; an entry added, removed or renamed in a module
 //!   directory (not dot entries: `.package-lock.json`, `.cache`); a Rojo project file in the project directory; in a folder a Rojo
 //!   resolver searches (type roots included), a project file, or a folder holding one or holding one it read;
@@ -633,8 +634,7 @@ impl Watched {
                 continue;
             }
             self.rojo_dirs.push(k.clone());
-            // in an output root (`$path: out/shared`): only its project files count, and it is there to watch
-            // once a build wrote it
+            // in an output root (`$path: out/shared`): it is there to watch once a build wrote it
             if self.ignored_roots.iter().any(|root| is_under(&k, root)) {
                 if !recursive.iter().any(|r| is_under(&k, r)) && is_dir(&partition) {
                     self.recursive.insert(partition);
@@ -1006,11 +1006,7 @@ fn relevant(path: &str, folder_modify: bool, watched: &Watched, own: &Own) -> bo
         if let Some(stamp) = watched.committed_outputs.get(&k) {
             return !folder_modify && stamp.check(path, rbxts_transform::build::outputs::Found::at(path)).is_none();
         }
-        // Rojo project files in the folders the resolvers search count there too, as in roblox-ts
-        // (`isRojoConfigDirectory`): a hand-written `out/…/default.project.json` changes the requires
-        return !folder_modify
-            && watched.rojo_dirs.iter().any(|dir| is_under(parent, dir))
-            && watched.rojo_entry_counts(path, &k, name, own);
+        return false;
     }
     if folder_modify {
         return watched.plugin_package_dirs.contains(&k);
@@ -1276,32 +1272,10 @@ impl<'a> Scan<'a> {
     /// Adds to `stale` what in `dir` (and below it when `recursive`) differs from what the build read or changed
     /// since it started. `whole`: any entry of the directory counts (a module, package or root directory), so its
     /// own modification time counts too (an entry added, removed or renamed, whatever the entry's times).
-    /// The Rojo project files below an output folder written or created since the build started, and not by this
-    /// watcher.
-    fn output_project_files(&self, dir: &Path, stale: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let Ok(metadata) = entry.metadata() else { continue };
-            let path = path_text(&entry.path());
-            if metadata.is_dir() && !metadata.file_type().is_symlink() {
-                self.output_project_files(&entry.path(), stale);
-            } else if rojo::is_rojo_project_file_name(&entry.file_name().to_string_lossy())
-                && self.recent(&metadata)
-                && !is_own(&path, &key(&path), self.own)
-            {
-                stale.push(path);
-            }
-        }
-    }
-
     fn dir(&self, dir: &Path, recursive: bool, whole: bool, stale: &mut Vec<String>) {
         let text = path_text(dir);
         let k = key(&text);
         if self.watched.ignored_roots.iter().any(|root| is_under(&k, root)) {
-            // an output folder a Rojo resolver searches: only project files count there
-            if self.watched.rojo_dirs.iter().any(|d| is_under(&k, d)) {
-                self.output_project_files(dir, stale);
-            }
             return;
         }
         let Ok(metadata) = rbxts_project::links::metadata(dir) else { return };

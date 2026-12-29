@@ -1,6 +1,9 @@
 //! Port of `@roblox-ts/path-translator` 1.1.1: maps source paths to output paths and back.
 
 use crate::nodepath;
+use crate::rojo::OutputFolder;
+use crate::setup::get_root_dirs;
+use tsrs_core::CompilerOptions;
 
 const TS_EXT: &str = ".ts";
 const TSX_EXT: &str = ".tsx";
@@ -70,6 +73,13 @@ impl PathTranslator {
         use_luau_extension: bool,
     ) -> PathTranslator {
         PathTranslator { root_dir, out_dir, build_info_output_path, declaration, use_luau_extension }
+    }
+
+    /// The output folder with its source, for reading what the build copies.
+    pub fn output_folder(&self, opts: &CompilerOptions) -> Option<OutputFolder> {
+        let (out_dir, root_dir) = (nodepath::resolve(&[&self.out_dir]), nodepath::resolve(&[&self.root_dir]));
+        let copied = get_root_dirs(opts).iter().map(|dir| nodepath::resolve(&[dir])).collect();
+        (!self.out_dir.is_empty()).then_some(OutputFolder { out_dir, root_dir, copied })
     }
 
     fn luau_ext(&self) -> &'static str {
