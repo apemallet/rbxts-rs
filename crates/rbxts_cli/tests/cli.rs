@@ -9,8 +9,6 @@
 //! rbxts-rs follows TypeScript 7.1 instead (docs/tsrs.md) the same diagnostic codes in the same files
 //! ([`same_codes_as_stock`]).
 
-#![cfg(windows)]
-
 use std::path::Path;
 
 use rbxts_test_support::{TempDir, copy_dir, diagnostic_headers as headers, node_modules_or_skip};

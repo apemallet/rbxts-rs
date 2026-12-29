@@ -22,8 +22,6 @@
 //! This binary holds this one test, so it may set `TSRS_CHECKER_ASSIGNMENT` between builds: no other thread is
 //! running then. Without a `node_modules` (see `plugins.rs`) it is skipped.
 
-#![cfg(windows)]
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

@@ -3,8 +3,6 @@
 //!
 //! The expected outputs were taken from roblox-ts master (68648b0, `node out/CLI/cli.js`) on the same projects.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,15 +43,7 @@ impl Fixture {
         remove_tree(&root);
         let game = root.join("game");
         copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/include_game"), &game);
-        // a junction needs no privileges, unlike a directory symlink; mklink wants backslashes
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(game.join("node_modules"))
-            .arg(node_modules.to_string_lossy().replace('/', "\\"))
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "could not link node_modules");
+        rbxts_test_support::link_dir(&game.join("node_modules"), node_modules);
         Fixture { root, game }
     }
 

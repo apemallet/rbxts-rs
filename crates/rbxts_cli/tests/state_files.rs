@@ -8,8 +8,6 @@
 //! exists (as Flamework's candidate scan): the build whose commit creates that file is followed at once by one more,
 //! and nothing after it.
 
-#![cfg(windows)]
-
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -51,14 +49,7 @@ impl Project {
         let _ = std::fs::remove_dir_all(&root);
         copy_dir(&fixture, &root);
         let project = Project(root);
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(project.0.join("node_modules").to_string_lossy().replace('/', "\\"))
-            .arg(node_modules.to_string_lossy().replace('/', "\\"))
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "could not link node_modules");
+        rbxts_test_support::link_dir(&project.0.join("node_modules"), &node_modules);
         Some(project)
     }
 
@@ -73,11 +64,7 @@ impl Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
-        let _ = Command::new("cmd")
-            .args(["/C", "rmdir"])
-            .arg(self.0.join("node_modules").to_string_lossy().replace('/', "\\"))
-            .stderr(Stdio::null())
-            .status();
+        rbxts_test_support::unlink_dir(&self.0.join("node_modules"));
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

@@ -2,8 +2,6 @@
 //! debounce (a burst of writes is one rebuild), a rename (the old output goes, the new one comes), an error (nothing
 //! written) and its fix. The finer invariants are the in-process harness's (`rbxts_transform/tests/watch.rs`).
 
-#![cfg(windows)]
-
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -39,11 +37,7 @@ impl Drop for Watcher {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let link = self.root.join("node_modules");
-        let _ = Command::new("cmd")
-            .args(["/C", "rmdir"])
-            .arg(link.to_string_lossy().replace('/', "\\"))
-            .stderr(Stdio::null())
-            .status();
+        rbxts_test_support::unlink_dir(&link);
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -94,14 +88,7 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
         "\"plugins\": []",
     );
     std::fs::write(root.join("tsconfig.json"), tsconfig).unwrap();
-    let status = Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(root.join("node_modules").to_string_lossy().replace('/', "\\"))
-        .arg(node_modules.to_string_lossy().replace('/', "\\"))
-        .stdout(Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "could not link node_modules");
+    rbxts_test_support::link_dir(&root.join("node_modules"), &node_modules);
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_rbxtsc"))
         .args(["-w", "--events", "json", "-p"])
@@ -172,7 +159,7 @@ fn the_watcher_debounces_renames_and_recovers_from_errors() {
 
 /// Unlinks `link` (a junction) without touching its target.
 fn unlink(link: &Path) {
-    let _ = Command::new("cmd").args(["/C", "rmdir"]).arg(link.to_string_lossy().replace('/', "\\")).status();
+    rbxts_test_support::unlink_dir(link);
 }
 
 /// Starts `rbxtsc -w --events json` on `root` and waits for its initial build.
@@ -257,14 +244,7 @@ fn the_watcher_sees_directories_moved_in_and_packages_installed() {
     let mut links = Vec::new();
     for entry in std::fs::read_dir(node_modules.join("@rbxts")).unwrap().flatten() {
         let link = scope.join(entry.file_name());
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(link.to_string_lossy().replace('/', "\\"))
-            .arg(entry.path().to_string_lossy().replace('/', "\\"))
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success());
+        rbxts_test_support::link_dir(&link, &entry.path());
         links.push(link);
     }
     std::fs::create_dir_all(outside.join("feat")).unwrap();
@@ -350,14 +330,7 @@ fn link_packages(scope: &Path) -> Vec<PathBuf> {
     let mut links = Vec::new();
     for entry in std::fs::read_dir(fixture_node_modules().join("@rbxts")).unwrap().flatten() {
         let link = scope.join(entry.file_name());
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(link.to_string_lossy().replace('/', "\\"))
-            .arg(entry.path().to_string_lossy().replace('/', "\\"))
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success());
+        rbxts_test_support::link_dir(&link, &entry.path());
         links.push(link);
     }
     links
@@ -777,6 +750,7 @@ fn writes_that_change_nothing_the_build_reads_start_no_rebuild() {
 }
 
 /// The name of the output in `dir` whose name, lowercased, starts with `stem` (a JSON module's output).
+#[cfg(any(windows, target_os = "macos"))]
 fn output_named(dir: &Path, stem: &str) -> Option<String> {
     std::fs::read_dir(dir)
         .ok()?
@@ -787,6 +761,7 @@ fn output_named(dir: &Path, stem: &str) -> Option<String> {
 
 /// A JSON module the build reads: rewritten with the same bytes, nothing; renamed in case only (its text the same),
 /// a rebuild that gives the output the new spelling, as a clean build does.
+#[cfg(any(windows, target_os = "macos"))] // on Linux the import no longer finds the renamed file
 #[test]
 fn a_case_only_rename_of_a_json_module_is_seen() {
     let Some((base, root, links)) = linked_project("jsonh") else { return };

@@ -16,10 +16,10 @@ setup:
 build:
     cargo build --profile measure --bin rbxtsc
 
-# run the tests, optionally filtered, e.g. `just test watch`. More at once can take over 20 GB of memory
+# run the tests, optionally filtered, e.g. `just test watch`. Needs cargo-nextest (https://nexte.st)
 [group("dev")]
 test *filter:
-    cargo test --workspace --profile measure {{ filter }} -- --test-threads 4
+    cargo nextest run --workspace --cargo-profile measure {{ filter }}
 
 # format the code
 [group("dev")]
@@ -40,4 +40,5 @@ ci-lint:
 
 [group("ci")]
 ci-test:
-    cargo test --workspace --profile measure --locked --no-fail-fast -- --test-threads 4
+    cargo nextest run --workspace --cargo-profile measure --locked
+    cargo test --workspace --profile measure --locked --doc

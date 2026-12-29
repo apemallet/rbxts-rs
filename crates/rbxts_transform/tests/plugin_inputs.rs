@@ -13,8 +13,6 @@
 //! Like `tests/watch.rs`, the fixture links a `node_modules` (`RBXTS_RS_FIXTURE_NODE_MODULES`, else the roblox-ts
 //! tests project's); without one the tests are skipped.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 
 use rbxts_plugin::BuildKind;
@@ -207,9 +205,8 @@ fn watch_rebuilds_follow_the_recorded_inputs() {
         assert!(project.exists("src/shared/marked.ts") && project.exists("out/shared/marked.luau"));
         project.write("finish-file.txt", "");
         ok(&session.build(&[project.path("finish-file.txt")]).0);
-        // (`remove_dir` removes a junction itself)
-        std::fs::remove_dir(project.0.join("linked")).unwrap();
-        std::fs::remove_dir(project.0.join("outside")).unwrap();
+        rbxts_test_support::unlink_dir(&project.0.join("linked"));
+        rbxts_test_support::unlink_dir(&project.0.join("outside"));
         assert!(outside.is_dir(), "a link's target is never touched");
         parity::remove_tree(&outside);
 

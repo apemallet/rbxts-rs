@@ -311,9 +311,17 @@ pub fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Links `link` to `target` as a directory junction (Windows `mklink /J`).
+/// Links `link` to the directory `target`: a junction on Windows (`mklink /J`), a symlink elsewhere.
 pub fn junction(link: &Path, target: &Path) -> Result<(), String> {
     let target = std::fs::canonicalize(target).map_err(|e| format!("{}: {e}", target.display()))?;
+    #[cfg(not(windows))]
+    return std::os::unix::fs::symlink(&target, link).map_err(|e| format!("{}: {e}", link.display()));
+    #[cfg(windows)]
+    windows_junction(link, &target)
+}
+
+#[cfg(windows)]
+fn windows_junction(link: &Path, target: &Path) -> Result<(), String> {
     let target = target.to_string_lossy();
     let target = target.strip_prefix(r"\\?\").unwrap_or(&target).to_owned();
     let status = std::process::Command::new("cmd")
@@ -333,13 +341,11 @@ pub fn remove_tree(dir: &Path) {
             let path = entry.path();
             let is_link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
             if entry.file_name() == "node_modules" || is_link {
-                // a link goes on its own (`rmdir` without /S never enters it); a real node_modules (linked
-                // packages) is not empty, so it stays and is walked below
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "rmdir"])
-                    .arg(path.to_string_lossy().replace('/', "\\"))
-                    .stderr(std::process::Stdio::null())
-                    .status();
+                // a link goes on its own, never what it points to; a real node_modules (linked packages) is not
+                // empty, so it stays and is walked below
+                if std::fs::remove_dir(&path).is_err() && is_link {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
             if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir() && !m.file_type().is_symlink()) {
                 remove_tree(&path);

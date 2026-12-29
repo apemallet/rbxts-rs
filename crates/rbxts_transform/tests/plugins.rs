@@ -27,8 +27,6 @@
 //! Like `tests/fixtures.rs`, the fixture is copied to a temporary directory with a `node_modules` junction
 //! (`RBXTS_RS_FIXTURE_NODE_MODULES`, else the roblox-ts tests project's); without one the tests are skipped.
 
-#![cfg(windows)]
-
 use std::path::{Path, PathBuf};
 
 use rbxts_luau_check::LUAU_VERSION;
@@ -101,21 +99,14 @@ impl Project {
                 std::fs::copy(&from, project.root.join(name)).unwrap();
             }
         }
-        let status = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(project.root.join("node_modules"))
-            .arg(node_modules.to_string_lossy().replace('/', "\\"))
-            .stdout(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "could not link node_modules");
+        rbxts_test_support::link_dir(&project.root.join("node_modules"), &node_modules);
         Some(project)
     }
 
     fn clean(&self) {
         let link = self.root.join("node_modules");
         if link.exists() {
-            let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&link).status();
+            rbxts_test_support::unlink_dir(&link);
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }
@@ -973,16 +964,9 @@ fn artifacts_cannot_escape_through_links_or_alias_a_luau_output() {
     let _ = std::fs::remove_dir_all(&outside);
     std::fs::create_dir_all(&outside).unwrap();
     let link = project.root.join("link");
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(&link)
-        .arg(&outside)
-        .stdout(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "could not make the junction");
+    rbxts_test_support::link_dir(&link, &outside);
     let report = project.build(&["stamp", "probe-artifact-sneaky"], |_| {});
-    let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&link).status();
+    rbxts_test_support::unlink_dir(&link);
     assert_eq!(report.fatal.len(), 2, "{:?}", report.fatal);
     assert!(
         report.fatal[0].ends_with("calls.luau. has a path component ending in `.` or a space"),
@@ -1110,7 +1094,7 @@ fn tsconfig_plugins_must_be_compiled_in() {
     let Some(project) = Project::new("activation") else { return };
     let report = project.build(&[], |_| {});
     assert!(report.fatal.is_empty(), "{:?}", report.fatal);
-    let project_dir = project.root.to_string_lossy().replace('/', "\\");
+    let project_dir = project.root.to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
     let warnings: Vec<String> = diagnostics(&report).into_iter().filter(|d| d.starts_with("warning")).collect();
     assert_eq!(
         warnings,
