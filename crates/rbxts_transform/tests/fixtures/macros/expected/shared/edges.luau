@@ -28,26 +28,20 @@ local function chained(set, map, arr)
 	map.a = 1
 	map.b = 2
 	table.sort(arr)
-	local _arg0 = function(v)
-		return v + 1
-	end
 	-- ▼ ReadonlyArray.map ▼
 	local _newValue = table.create(#arr)
-	for _k, _v in arr do
-		_newValue[_k] = _arg0(_v, _k - 1, arr)
+	for _k, v in arr do
+		_newValue[_k] = v + 1
 	end
 	-- ▲ ReadonlyArray.map ▲
 	local sorted = _newValue
-	local _arg0_1 = function(v)
-		return v > 0
-	end
 	-- ▼ ReadonlyArray.filter ▼
 	local _newValue_1 = {}
 	local _length = 0
-	for _k, _v in arr do
-		if _arg0_1(_v, _k - 1, arr) == true then
+	for _, v in arr do
+		if v > 0 then
 			_length += 1
-			_newValue_1[_length] = _v
+			_newValue_1[_length] = v
 		end
 	end
 	-- ▲ ReadonlyArray.filter ▲

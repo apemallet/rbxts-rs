@@ -36,6 +36,32 @@ Suggestion: Add "include": { "$path": "include" } to ReplicatedStorage, or chang
 
 ## Less work at runtime
 
+- A small function written as the callback of `map`, `filter`, `forEach`, `find`, `findIndex`, `some`, `every` or
+  `mapFiltered` becomes the body of the loop. In a live game such a loop takes 3 to 28 % less time, most for `filter`.
+  Longer ones, which gain nothing, are called with the arguments that they take instead of always three.
+
+  ```ts
+  const lefts = list.map((item) => item.left);
+  ```
+
+  ```lua
+  -- roblox-ts
+  local _arg0 = function(item)
+  	return item.left
+  end
+  local _newValue = table.create(#list)
+  for _k, _v in list do
+  	_newValue[_k] = _arg0(_v, _k - 1, list)
+  end
+
+  -- rbxts-rs
+  local _newValue = table.create(#list)
+  for _k, item in list do
+  	_newValue[_k] = item.left
+  end
+  ```
+- Components that are read from an import, such as `React.Fragment` or `ThemeContext.Provider`, are not stored in a
+  variable before their children.
 - `React.createElement` and functions like `math.max` are called directly. roblox-ts first stores them in a variable
   when a later argument could have a side effect, although nothing replaces them.
 - Roblox's constructors and constants (`UDim2.fromScale`, `Vector2.zero`, `Enum` items) don't put JSX attributes in

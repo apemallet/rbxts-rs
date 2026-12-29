@@ -117,13 +117,10 @@ local function constructors(arr, entries, instances, n)
 		_map_1[_v[1]] = _v[2]
 	end
 	local j = _map_1
-	local _arg0 = function(entry)
-		return entry
-	end
 	-- ▼ ReadonlyArray.map ▼
 	local _newValue = table.create(#instances)
-	for _k, _v in instances do
-		_newValue[_k] = _arg0(_v, _k - 1, instances)
+	for _k, entry in instances do
+		_newValue[_k] = entry
 	end
 	-- ▲ ReadonlyArray.map ▲
 	local _map_2 = {}

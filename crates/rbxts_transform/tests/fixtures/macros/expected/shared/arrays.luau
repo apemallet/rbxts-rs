@@ -12,62 +12,48 @@ local function readonlyArrays(arr, strs, parts, maybeSep)
 	-- ▲ ReadonlyArray.join ▲
 	print(_exp, _exp_1, table.concat(_result, "-"), table.concat(strs, if maybeSep == nil then ", " else maybeSep), table.concat(strs, ", "))
 	print(table.find(arr, 1) ~= nil, table.find(arr, 2, 4) ~= nil, (table.find(arr, 4) or 0) - 1, (table.find(arr, 5, 2) or 0) - 1)
-	local _arg0 = function(v)
-		return v > 0
-	end
 	-- ▼ ReadonlyArray.every ▼
 	local _result_1 = true
-	for _k, _v in arr do
-		if not _arg0(_v, _k - 1, arr) then
+	for _, v in arr do
+		if not (v > 0) then
 			_result_1 = false
 			break
 		end
 	end
 	-- ▲ ReadonlyArray.every ▲
-	local _arg0_1 = function(v, i)
-		return v == i
-	end
 	-- ▼ ReadonlyArray.some ▼
 	local _result_2 = false
-	for _k, _v in arr do
-		if _arg0_1(_v, _k - 1, arr) then
+	for _k, v in arr do
+		local i = _k - 1
+		if v == i then
 			_result_2 = true
 			break
 		end
 	end
 	-- ▲ ReadonlyArray.some ▲
 	print(_result_1, _result_2)
-	local _arg0_2 = function(v, i, a)
+	local _arg0 = function(v, i, a)
 		return print(v, i, a)
 	end
 	for _k, _v in arr do
-		_arg0_2(_v, _k - 1, arr)
+		_arg0(_v, _k - 1, arr)
 	end
-	local _arg0_3 = function(v)
-		return print(v)
-	end
-	for _k, _v in arr do
-		_arg0_3(_v, _k - 1, arr)
+	for _, v in arr do
+		print(v)
 	end
 	local each = nil
-	local _arg0_4 = function(v)
-		return v * 2
-	end
 	-- ▼ ReadonlyArray.map ▼
 	local _newValue = table.create(#arr)
-	for _k, _v in arr do
-		_newValue[_k] = _arg0_4(_v, _k - 1, arr)
+	for _k, v in arr do
+		_newValue[_k] = v * 2
 	end
 	-- ▲ ReadonlyArray.map ▲
 	local doubled = _newValue
-	local _arg0_5 = function(p)
-		return p.Parent
-	end
 	-- ▼ ReadonlyArray.mapFiltered ▼
 	local _newValue_1 = {}
 	local _length = 0
-	for _k, _v in parts do
-		local _result_3 = _arg0_5(_v, _k - 1, parts)
+	for _, p in parts do
+		local _result_3 = p.Parent
 		if _result_3 ~= nil then
 			_length += 1
 			_newValue_1[_length] = _result_3
@@ -93,21 +79,18 @@ local function readonlyArrays(arr, strs, parts, maybeSep)
 	end
 	-- ▲ ReadonlyArray.filterUndefined ▲
 	local defined = _result_3
-	local _arg0_6 = function(v)
-		return v > 10
-	end
 	-- ▼ ReadonlyArray.filter ▼
 	local _newValue_2 = {}
 	local _length_2 = 0
-	for _k, _v in arr do
-		if _arg0_6(_v, _k - 1, arr) == true then
+	for _, v in arr do
+		if v > 10 then
 			_length_2 += 1
-			_newValue_2[_length_2] = _v
+			_newValue_2[_length_2] = v
 		end
 	end
 	-- ▲ ReadonlyArray.filter ▲
 	local big = _newValue_2
-	local _arg0_7 = function(acc, v)
+	local _arg0_1 = function(acc, v)
 		return acc + v
 	end
 	-- ▼ ReadonlyArray.reduce ▼
@@ -116,40 +99,34 @@ local function readonlyArrays(arr, strs, parts, maybeSep)
 	end
 	local _result_4 = arr[1]
 	for _i = 2, #arr do
-		_result_4 = _arg0_7(_result_4, arr[_i], _i - 1, arr)
+		_result_4 = _arg0_1(_result_4, arr[_i], _i - 1, arr)
 	end
 	-- ▲ ReadonlyArray.reduce ▲
 	local sum = _result_4
-	local _arg0_8 = function(acc, v, i)
+	local _arg0_2 = function(acc, v, i)
 		return acc + v * i
 	end
 	-- ▼ ReadonlyArray.reduce ▼
 	local _result_5 = 0
 	for _i = 1, #arr do
-		_result_5 = _arg0_8(_result_5, arr[_i], _i - 1, arr)
+		_result_5 = _arg0_2(_result_5, arr[_i], _i - 1, arr)
 	end
 	-- ▲ ReadonlyArray.reduce ▲
 	local total = _result_5
-	local _arg0_9 = function(v)
-		return v == 3
-	end
 	-- ▼ ReadonlyArray.find ▼
 	local _result_6
-	for _i, _v in arr do
-		if _arg0_9(_v, _i - 1, arr) == true then
-			_result_6 = _v
+	for _, v in arr do
+		if v == 3 then
+			_result_6 = v
 			break
 		end
 	end
 	-- ▲ ReadonlyArray.find ▲
 	local found = _result_6
-	local _arg0_10 = function(v)
-		return v == 3
-	end
 	-- ▼ ReadonlyArray.findIndex ▼
 	local _result_7 = -1
-	for _i, _v in arr do
-		if _arg0_10(_v, _i - 1, arr) == true then
+	for _i, v in arr do
+		if v == 3 then
 			_result_7 = _i - 1
 			break
 		end
@@ -230,32 +207,25 @@ local function arrayMutators(arr, getArr, f)
 end
 local function receivers(getArr, f)
 	print(#getArr(), table.find(getArr(), f()) ~= nil)
+	for _, v in getArr() do
+		print(v)
+	end
 	local _exp = getArr()
-	local _arg0 = function(v)
-		return print(v)
-	end
-	for _k, _v in _exp do
-		_arg0(_v, _k - 1, _exp)
-	end
-	local _exp_1 = getArr()
-	local _arg0_1 = function(v)
-		return v + f()
-	end
 	-- ▼ ReadonlyArray.map ▼
-	local _newValue = table.create(#_exp_1)
-	for _k, _v in _exp_1 do
-		_newValue[_k] = _arg0_1(_v, _k - 1, _exp_1)
+	local _newValue = table.create(#_exp)
+	for _k, v in _exp do
+		_newValue[_k] = v + f()
 	end
 	-- ▲ ReadonlyArray.map ▲
 	local mapped = _newValue
-	local _exp_2 = getArr()
+	local _exp_1 = getArr()
 	-- ▼ Array.unorderedRemove ▼
 	local _index = f() + 1
-	local _length = #_exp_2
-	local _value = _exp_2[_index]
+	local _length = #_exp_1
+	local _value = _exp_1[_index]
 	if _value ~= nil then
-		_exp_2[_index] = _exp_2[_length]
-		_exp_2[_length] = nil
+		_exp_1[_index] = _exp_1[_length]
+		_exp_1[_length] = nil
 	end
 	-- ▲ Array.unorderedRemove ▲
 	return mapped

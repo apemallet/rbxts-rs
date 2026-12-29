@@ -6,6 +6,7 @@ use tsrs_core::P;
 
 use crate::classes::prereqs::{Prereqs, temp_id};
 use crate::classes::transform_state::TransformState;
+use crate::macros::callbacks;
 use crate::macros::property_call_macros::wrap_comments;
 use crate::macros::types::{CallMacro, Macro, PropertyCallMacro};
 use crate::nodes::expressions::transform_expression::transform_expression;
@@ -37,6 +38,7 @@ pub fn transform_macro_call(
     // shifted arguments anyway; here the expansion is skipped, so macros can rely on their operands.
     let mut missing_operand = expression.is_none();
     let mut operands = vec![EvaluationOperand { expression, prereqs: Vec::new() }];
+    let live_asked = state.plugin_file.live_asked;
     for &argument in node_arguments {
         let mut value_prereqs = Prereqs::new();
         let mut value = transform_expression(state, &mut value_prereqs, argument);
@@ -89,17 +91,34 @@ pub fn transform_macro_call(
         return Expr::None;
     }
 
+    // rbxts-rs: a callback written here gets the arguments it takes, and a small one is written into the loop
+    let count = operands.get(1).and_then(|callback| callbacks::argument_count(name, &callback.expression));
+    let small = count
+        .filter(|_| state.plugin_file.live_asked == live_asked)
+        .and_then(|_| callbacks::take_small(&mut operands[1].expression));
+    let start = prereqs.statements.len();
     let result = plan_evaluation(prereqs, operands, |expansion_prereqs, references| {
         let mut references = references.into_iter();
         let receiver = references.next().expect("the receiver operand");
         let args: Vec<Expr> = references.filter(|arg| !arg.is_none()).collect();
-        match r#macro {
+        let callback = match args.first() {
+            Some(Expr::TemporaryIdentifier(callback)) => count.map(|count| (callback.id, count)),
+            _ => None,
+        };
+        let result = match r#macro {
             MacroKind::Call(_) => transform(state, expansion_prereqs, node, receiver, args),
             MacroKind::PropertyCall(_) => {
                 wrap_comments(name, transform, state, expansion_prereqs, node, receiver, args)
             }
+        };
+        if let Some((callback, count)) = callback {
+            callbacks::drop_arguments(&mut expansion_prereqs.statements, callback, count);
         }
+        result
     });
+    if let Some(small) = small {
+        small.write(&mut prereqs.statements[start..]);
+    }
     // these intrinsics consume a single value without introducing a generic call
     if matches!(r#macro, MacroKind::Call(_)) && matches!(name, "identity" | "assert") {
         return result;
