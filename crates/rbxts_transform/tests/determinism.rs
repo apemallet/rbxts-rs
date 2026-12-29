@@ -98,14 +98,7 @@ fn build(
             std::fs::copy(entry.path(), root.join(&name)).unwrap();
         }
     }
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(root.join("node_modules"))
-        .arg(node_modules.to_string_lossy().replace('/', "\\"))
-        .stdout(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert!(status.success(), "could not link node_modules");
+    rbxts_test_support::link_dir(&root.join("node_modules"), node_modules);
     // SAFETY: this binary's only test runs here, between builds; no other thread reads the environment now
     unsafe {
         match assignment {
@@ -149,7 +142,7 @@ fn build(
 fn remove_copy(root: &Path) {
     let link = root.join("node_modules");
     if link.exists() {
-        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&link).status();
+        rbxts_test_support::unlink_dir(&link);
     }
     let _ = std::fs::remove_dir_all(root);
 }

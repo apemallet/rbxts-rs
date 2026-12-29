@@ -641,7 +641,8 @@ mod tests {
 
     #[test]
     fn keys_normalise_and_fold_case() {
-        assert_eq!(reference_key("E:/A/b/../C.ts", false), reference_key("e:\\a\\c.ts", false));
+        let other_spelling = if cfg!(windows) { "e:\\a\\c.ts" } else { "e:/a/c.ts" };
+        assert_eq!(reference_key("E:/A/b/../C.ts", false), reference_key(other_spelling, false));
         assert_ne!(reference_key("E:/A/C.ts", true), reference_key("e:/a/c.ts", true));
     }
 }
