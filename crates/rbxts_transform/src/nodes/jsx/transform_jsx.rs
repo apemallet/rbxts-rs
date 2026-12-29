@@ -8,7 +8,7 @@ use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::jsx::transform_jsx_attributes::transform_jsx_attributes;
 use crate::nodes::jsx::transform_jsx_children::{get_jsx_children, transform_jsx_child};
-use crate::nodes::jsx::transform_jsx_tag_name::transform_jsx_tag_name;
+use crate::nodes::jsx::transform_jsx_tag_name::{mark_component_member, transform_jsx_tag_name};
 use crate::nodes::transform_entity_name::transform_entity_name;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
 use crate::util::ensure_transform_order::ensure_jsx_order;
@@ -83,7 +83,12 @@ fn transform_fragment_factory(state: &mut TransformState<'_>, node: P<Node>) -> 
         Some(entity) => convert_to_indexable_expression(transform_entity_name(state, entity)),
         None => create::id("Fragment"),
     };
-    bind_jsx_identifier(state, node, &mut fragment);
+    if let Expr::PropertyAccess(access) = &mut fragment {
+        let namespace = bind_jsx_identifier(state, node, &mut access.expression);
+        mark_component_member(namespace, &mut fragment);
+    } else {
+        bind_jsx_identifier(state, node, &mut fragment);
+    }
     fragment
 }
 

@@ -1,14 +1,24 @@
 //! `nodes/jsx/transformJsxTagName.ts`
 
 use rbxts_luau::{Expr, create};
-use tsrs_ast::{Kind, Node};
+use tsrs_ast::{Kind, Node, Symbol, SymbolFlags};
 use tsrs_core::P;
 
 use crate::classes::prereqs::Prereqs;
 use crate::classes::transform_state::TransformState;
 use crate::nodes::expressions::transform_expression::transform_expression;
 use crate::util::convert_to_indexable_expression::convert_to_indexable_expression;
+use crate::util::evaluation::facts::mark_stable_lookup;
 use rbxts_plugin::AccessPosition;
+
+/// rbxts-rs: a component read from an import (`React.Fragment`, `ThemeContext.Provider`) stays that component while the
+/// element's props and children are made, so it needs no local, where roblox-ts stores it in one. `object` is what it
+/// is read from.
+pub fn mark_component_member(object: Option<P<Symbol>>, tag: &mut Expr) {
+    if object.is_some_and(|object| object.flags().intersects(SymbolFlags::Alias)) {
+        mark_stable_lookup(tag);
+    }
+}
 
 fn transform_jsx_tag_name_expression(state: &mut TransformState<'_>, prereqs: &mut Prereqs, node: P<Node>) -> Expr {
     // host component
@@ -33,7 +43,12 @@ fn transform_jsx_tag_name_expression(state: &mut TransformState<'_>, prereqs: &m
             let base = transform_expression(state, prereqs, access.expression);
             match crate::plugins::dispatch::rewritten_key(state, node, AccessPosition::Read) {
                 Some(key) => crate::plugins::backend::keyed_access(base, &key),
-                None => create::property(convert_to_indexable_expression(base), access.name.text()),
+                None => {
+                    let mut member = create::property(convert_to_indexable_expression(base), access.name.text());
+                    let object = state.checker.get_symbol_at_location_exported(access.expression);
+                    mark_component_member(object, &mut member);
+                    member
+                }
             }
         }
         Kind::JsxNamespacedName => create::string(node.text()),
