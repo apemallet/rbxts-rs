@@ -750,6 +750,7 @@ fn writes_that_change_nothing_the_build_reads_start_no_rebuild() {
 }
 
 /// The name of the output in `dir` whose name, lowercased, starts with `stem` (a JSON module's output).
+#[cfg(any(windows, target_os = "macos"))]
 fn output_named(dir: &Path, stem: &str) -> Option<String> {
     std::fs::read_dir(dir)
         .ok()?
