@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0](https://github.com/apemallet/rbxts-rs/releases/tag/v0.2.0) - 2026-12-29
+
+### Features
+
+- *(cli)* show what a build did, in a terminal ([#14](https://github.com/apemallet/rbxts-rs/pull/14))
+- a package for npm, pnpm and Bun in every release ([#8](https://github.com/apemallet/rbxts-rs/pull/8))
+- a Nix flake ([#13](https://github.com/apemallet/rbxts-rs/pull/13))
+- take packages from the root of a workspace ([#5](https://github.com/apemallet/rbxts-rs/pull/5))
+- a compiler per project, and types through linked packages
+- compile roblox-ts projects with a compiler written in Rust
+- use the published compiler-types as they are ([#6](https://github.com/apemallet/rbxts-rs/pull/6))
+
+### Fixes
+
+- *(cli)* rebuilds are neither held back nor started twice ([#16](https://github.com/apemallet/rbxts-rs/pull/16))
+- name the cache file so that ignore rules for .tsbuildinfo cover it ([#10](https://github.com/apemallet/rbxts-rs/pull/10))
+- watch mode on Linux, tested on every system ([#7](https://github.com/apemallet/rbxts-rs/pull/7))
+- follow relative links that are reached through a junction
+
+### Build
+
+- use the official tsrs instead of a fork of it ([#2](https://github.com/apemallet/rbxts-rs/pull/2))
+- update tsrs to 7.1.0
+- update Rust to 1.100
