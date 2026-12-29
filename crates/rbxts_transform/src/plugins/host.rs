@@ -30,12 +30,10 @@ pub(crate) fn resolve_module_from(
 ) -> Option<ResolvedModuleInfo> {
     if let Some(from) = program.get_source_file(from_file) {
         let mode = program.get_default_resolution_mode_for_file(from);
-        if let Some(resolved) = program.get_resolved_module(from, specifier, mode).filter(|r| r.is_resolved()) {
-            return Some(ResolvedModuleInfo {
-                file_name: resolved.resolved_file_name.to_owned(),
-                is_external_library_import: resolved.is_external_library_import,
-                package_name: (!resolved.package_id.name.is_empty()).then(|| resolved.package_id.name.to_owned()),
-            });
+        if let Some(resolved) =
+            program.get_resolved_module(from, specifier, mode).and_then(|r| ResolvedModuleInfo::of(&r))
+        {
+            return Some(resolved);
         }
     }
     resolver.get_or_init(|| ModuleResolver::new(program.options(), program.get_current_directory())).resolve(
@@ -275,15 +273,6 @@ impl PluginHost {
     /// resolver with the program's options.
     pub(crate) fn resolve_module(&self, specifier: &str, from_file: &str) -> Option<ResolvedModuleInfo> {
         resolve_module_from(self.program, &self.resolver, specifier, from_file)
-    }
-
-    /// The path through a symlink that resolving `specifier` from `from_file` with the program's options went
-    /// through (TypeScript's `originalPath`), if any: for a module no program file imports, whose symlink the
-    /// program's own symlink cache does not know.
-    pub(crate) fn resolved_original_path(&self, specifier: &str, from_file: &str) -> Option<String> {
-        self.resolver
-            .get_or_init(|| ModuleResolver::new(self.program.options(), self.program.get_current_directory()))
-            .original_path(specifier, from_file, tsrs_core::RESOLUTION_MODE_NONE)
     }
 
     /// The package.json of the package declaring `symbol` (its first declaration's file).

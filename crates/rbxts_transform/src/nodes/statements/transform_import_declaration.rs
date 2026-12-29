@@ -9,7 +9,7 @@ use crate::classes::transform_state::TransformState;
 use crate::nodes::statements::transform_variable_statement::transform_variable;
 use crate::nodes::transform_property_name::transform_property_name;
 use crate::util::clean_module_name::clean_module_name;
-use crate::util::create_import_expression::{create_import_expression, get_source_file_from_module_specifier};
+use crate::util::create_import_expression::{create_import_expression, resolve_module_specifier};
 use crate::util::symbols::{get_original_symbol_of_node, is_symbol_of_value};
 use crate::util::traversal::source_file_of;
 
@@ -105,7 +105,7 @@ pub fn transform_import_declaration(state: &mut TransformState<'_>, node: P<Node
         if let Some(import_clause_name) = clause.name
             && is_used_value_import(state, import_clause, import_clause_name)
         {
-            let module_file = get_source_file_from_module_specifier(state, module_specifier);
+            let module_file = resolve_module_specifier(state, module_specifier).map(|(_, file)| file);
             let module_symbol = module_file.and_then(|f| state.checker.get_symbol_at_location_exported(f.as_node()));
             let has_default = module_symbol
                 .is_some_and(|symbol| state.get_module_exports(symbol).iter().any(|v| v.name() == "default"));

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 use tsrs_core::{CompilerOptions, P, ResolutionMode, tspath};
-use tsrs_module::{DefaultResolver, ResolutionHost, ResolverOptions, new_resolver};
+use tsrs_module::{DefaultResolver, ResolutionHost, ResolvedModule, ResolverOptions, new_resolver};
 
 use crate::nodepath;
 
@@ -96,10 +96,25 @@ impl ResolutionHost for OsHost {
 pub struct ResolvedModuleInfo {
     /// The resolved file (TypeScript spelling, forward slashes).
     pub file_name: String,
+    /// The path through the link that this resolution followed (TypeScript's `originalPath`), if any.
+    pub original_path: Option<String>,
     /// Resolved through node_modules.
     pub is_external_library_import: bool,
     /// The package's name from its package.json, when resolved into a package.
     pub package_name: Option<String>,
+}
+
+impl ResolvedModuleInfo {
+    /// What TypeScript resolved, or `None` when it found no file.
+    pub fn of(resolved: &ResolvedModule) -> Option<ResolvedModuleInfo> {
+        let non_empty = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+        resolved.is_resolved().then(|| ResolvedModuleInfo {
+            file_name: resolved.resolved_file_name.to_owned(),
+            original_path: non_empty(resolved.original_path),
+            is_external_library_import: resolved.is_external_library_import,
+            package_name: non_empty(resolved.package_id.name),
+        })
+    }
 }
 
 /// A TypeScript module resolver with the program's options, for specifiers the program itself did not resolve.
@@ -117,18 +132,7 @@ impl ModuleResolver {
     /// Resolves `specifier` as an import in `containing_file`.
     pub fn resolve(&self, specifier: &str, containing_file: &str, mode: ResolutionMode) -> Option<ResolvedModuleInfo> {
         let (resolved, _) = self.resolver.resolve_module_name(specifier, containing_file, mode, None).ok()?;
-        resolved.is_resolved().then(|| ResolvedModuleInfo {
-            file_name: resolved.resolved_file_name.to_owned(),
-            is_external_library_import: resolved.is_external_library_import,
-            package_name: (!resolved.package_id.name.is_empty()).then(|| resolved.package_id.name.to_owned()),
-        })
-    }
-
-    /// The path through a symlink the resolution of [`ModuleResolver::resolve`] went through (TypeScript's
-    /// `originalPath`, forward slashes), when it went through one.
-    pub fn original_path(&self, specifier: &str, containing_file: &str, mode: ResolutionMode) -> Option<String> {
-        let (resolved, _) = self.resolver.resolve_module_name(specifier, containing_file, mode, None).ok()?;
-        (resolved.is_resolved() && !resolved.original_path.is_empty()).then(|| resolved.original_path.to_owned())
+        ResolvedModuleInfo::of(&resolved)
     }
 }
 

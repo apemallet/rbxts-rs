@@ -487,6 +487,7 @@ impl SetupBackend for MockSetup {
 
     fn resolve_module(&self, specifier: &str, _: &str) -> Option<ResolvedModuleInfo> {
         (specifier == "@rbxts/t").then(|| ResolvedModuleInfo {
+            original_path: None,
             file_name: "/node_modules/@rbxts/t/lib/ts.d.ts".into(),
             is_external_library_import: true,
             package_name: Some("@rbxts/t".into()),
