@@ -9,7 +9,7 @@ nix run github:apemallet/rbxts-rs -- --version
 nix profile install github:apemallet/rbxts-rs
 ```
 
-Both build from source, on Linux and on Macs with Apple silicon. Add a version to pin one: `github:apemallet/rbxts-rs/v0.3.0`.
+Both build from source, on Linux and on Macs with Apple silicon. Add a version to pin one: `github:apemallet/rbxts-rs/v0.3.1`.
 
 ## Standalone programs
 
@@ -22,7 +22,7 @@ Requires [rustup](https://rustup.rs), a C and C++ compiler and, on macOS and Lin
 
 ```sh
 rustup toolchain install 1.100.0 --profile minimal
-cargo +1.100.0 install --locked --git https://github.com/apemallet/rbxts-rs --tag v0.3.0 rbxts_cli
+cargo +1.100.0 install --locked --git https://github.com/apemallet/rbxts-rs --tag v0.3.1 rbxts_cli
 ```
 
 Use `--rev <commit>` instead of `--tag` for an unreleased commit. The Rust version has to match `rust-toolchain.toml`.

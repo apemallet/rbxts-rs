@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.3.1](https://github.com/apemallet/rbxts-rs/compare/v0.3.0...v0.3.1) - 2026-12-30
+
+### Features
+
+- an install downloads the program for its own system only, 8 MB instead of 40. The programs are in packages of their
+  own, such as `@rbxts-rs/linux-x64`, which `rbxts-rs` depends on
+
 ## [0.3.0](https://github.com/apemallet/rbxts-rs/compare/v0.2.0...v0.3.0) - 2026-12-29
 
 Level with roblox-ts's `master` of December. New errors can stop a build that passed before, where a `LuaTuple` was
