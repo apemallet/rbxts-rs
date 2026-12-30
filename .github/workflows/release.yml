@@ -106,30 +106,14 @@ jobs:
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release.outputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TAG }}
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - name: Make the npm package
-        run: |
-          for archive in dist/rbxtsc-*; do
-            system=$(basename "$archive" | sed -E 's/^rbxtsc-//; s/\.(zip|tar\.gz)$//')
-            mkdir -p "programs/$system" unpacked
-            case "$archive" in
-              *.zip) unzip -q "$archive" -d unpacked ;;
-              *) tar -xzf "$archive" -C unpacked ;;
-            esac
-            mv unpacked/rbxtsc* "programs/$system/"
-            rm -r unpacked
-          done
-          npm/pack.sh "${TAG#v}" programs dist
       - run: cd dist && sha256sum rbxts* | tee SHA256SUMS
       - run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
 
-  # npm trusts this workflow (the package's settings on npmjs.com), so there is no token to keep.
+  # npm trusts this workflow (`npm trust list rbxts-rs`), so there is no token to keep.
   # A version on npm can't be replaced, so it is published only with the program of every system.
   npm:
     needs: [release, build, upload]
@@ -145,10 +129,25 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: gh release download "$TAG" --pattern rbxts-rs.tgz --repo "$GITHUB_REPOSITORY"
-      - run: |
-          if npm view "rbxts-rs@${TAG#v}" version; then
-            echo "npm has this version already"
-          else
-            npm publish ./rbxts-rs.tgz
-          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - run: gh release download "$TAG" --pattern 'rbxtsc-*' --dir archives --repo "$GITHUB_REPOSITORY"
+      - run: npm/pack.sh "${TAG#v}" archives packages
+      - name: Try the packages
+        run: |
+          mkdir trial && cd trial && npm init -y >/dev/null
+          npm install --no-audit --no-fund ../packages/rbxts-rs-linux-x64.tgz ../packages/rbxts-rs.tgz
+          npx --no-install rbxtsc --build-info | grep "rbxts-rs-version: ${TAG#v}"
+      - name: Publish
+        run: |
+          has() { npm view "$1@${TAG#v}" version --prefer-online >/dev/null 2>&1; }
+          publish() { if has "$1"; then echo "npm has $1 already"; else npm publish "./packages/$2.tgz"; fi; }
+          systems=$(cd packages && ls rbxts-rs-*.tgz | sed 's/^rbxts-rs-//; s/\.tgz$//')
+          for system in $systems; do publish "@rbxts-rs/$system" "rbxts-rs-$system"; done
+          # npm takes a while to show a new version, and an install without the program of its system would not say so
+          for system in $systems; do
+            for _ in {1..90}; do has "@rbxts-rs/$system" && break; sleep 20; done
+            has "@rbxts-rs/$system"
+          done
+          publish rbxts-rs rbxts-rs
